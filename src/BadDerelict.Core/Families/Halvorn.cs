@@ -47,6 +47,13 @@ public sealed class Halvorn : Family
 
         private void Start(string name, float tex) { ship = new(recipe, name, paint, tex); b = ship.Mesh; }
 
+        /// <summary>Registers how to lay out rooms, in this ship's own wall colours.</summary>
+        private void Rooms(uint wall, uint lower, uint fabric, Vector3 lamp, float shell, float lid, Hull[] hulls, Func<Interiors.Planner, Interiors.InteriorModel> layout)
+        {
+            var s = ship; paint.WithWalls(wall, lower, fabric);
+            s.InteriorPlan = () => { var m = layout(new(s, new Rng(recipe.Seed).Fork("plan"), hulls, shell, lid)); m.LampColor = lamp; return m; };
+        }
+
         private static void DressBand(MeshBuilder b, Hull h, Rng r, Style st, int band) => h.Dress(b, r, st, band, h.Z0, h.Z1);
 
         /// <summary>An armour slab. Bands in <paramref name="open"/> are left as raw machinery.</summary>
@@ -57,7 +64,7 @@ public sealed class Halvorn : Family
             {
                 int first = ship.Decks.Count; ship.ReserveDecks(h, crewLow, crewHigh, h.Z0 + 3, h.Z1 - 3, 1.5f);
                 DressAll(b, h, r, st, h.Z0, h.Z1, open.ToDictionary(k => k, _ => (Style?)null));
-                ship.WindowRows(h, r.Fork("w"), .7f, h.Z0 + 4, h.Z1 - 4, winW, winH, windows, d => d >= first, winW * 2.2f);
+                ship.WindowRows(h, r.Fork("w"), MathF.Max(.7f, st.PlateHeight + .55f), h.Z0 + 4, h.Z1 - 4, winW, winH, windows, d => d >= first, winW * 2.2f);
             }
             else DressAll(b, h, r, st, h.Z0, h.Z1, open.ToDictionary(k => k, _ => (Style?)null));
             foreach (int k in open) { ulong s = r.NextU64(); void Side() => h.Guts(b, new Rng(s), k, h.Z0, h.Z1, 9, 2.0f); if (k < 0) Side(); else b.Both(Side); }
@@ -183,7 +190,12 @@ public sealed class Halvorn : Family
             h.Paint(b, Surf.Accent, band, lift, new(.55f, z - slant), new(.97f, z - slant), new(.97f, z - slant + w * .55f), new(.55f, z - slant + w));
         });
 
-        private void Number(Hull h, float z, float y, float size) => FlankMarking(b, h, $"H-{recipe.Seed % 90 + 10}", z, y, size, .75f);
+        /// <summary>Hull number on a plate thick enough to bury any windows under it, which then stop counting as windows.</summary>
+        private void Number(Hull h, float z, float y, float size)
+        {
+            string text = $"H-{recipe.Seed % 90 + 10}"; FlankMarking(b, h, text, z, y, size, 1.15f);
+            ship.Openings.RemoveAll(o => MathF.Abs(o.Normal.X) > .3f && MathF.Abs(o.Position.Z - z) < text.Length * .4f * size + o.Width && MathF.Abs(o.Position.Y - y) < size * .7f + o.Height);
+        }
 
         private void Pipes(float x, float y, float z0, float z1, float r, int n, float drop) => b.Both(() =>
         {
@@ -278,14 +290,15 @@ public sealed class Halvorn : Family
         {
             Start("Weight of Evidence", 30);
             float bow = rng.Range(185, 225), w = rng.Range(.92f, 1.12f), cz = rng.Range(-95, -40);
-            Core("core", 11, 2.4f, [[-205, 18, 24, 24 * w, 15, 25 * w, -12, 17, -24], [-60, 20, 24, 27 * w, 15, 28 * w, -14, 19, -26], [bow - 30, 18, 22, 24 * w, 13, 25 * w, -10, 16, -20], [bow - 6, 14, 18, 19 * w, 10, 20 * w, -8, 12, -15]]);
+            var core = Core("core", 11, 2.4f, [[-205, 18, 24, 24 * w, 15, 25 * w, -12, 17, -24], [-60, 20, 24, 27 * w, 15, 28 * w, -14, 19, -26], [bow - 30, 18, 22, 24 * w, 13, 25 * w, -10, 16, -20], [bow - 6, 14, 18, 19 * w, 10, 20 * w, -8, 12, -15]]);
             // Roof, in overlapping lengths of unequal height
             var cuts = new[] { -210f, -112 + rng.Range(-12, 12), rng.Range(-8, 22), rng.Range(100, 124), bow };
-            Hull front = null!; float[] lift = [3, rng.Range(-2, 1), 2, rng.Range(-3, -1)];
+            Hull front = null!, second = null!; float[] lift = [3, rng.Range(-2, 1), 2, rng.Range(-3, -1)];
             for (int i = 0; i < 4; i++)
             {
                 float a = cuts[i] + (i == 0 ? 0 : 2.5f), e = cuts[i + 1] - 2.5f, l = lift[i], ww = w * (i == 3 ? .92f : i == 0 ? 1.05f : 1), nose = i == 3 ? 9 : 2.5f;
                 front = Slab("roof" + i, Armour, [[a, 5, 38 + l, 24 * ww, 30 + l, 32 * ww, 12 + l, 26 * ww, 10], [a + 4, 5.5f, 41 + l, 25 * ww, 32 + l, 34 * ww, 11 + l, 27 * ww, 8], [e - nose, 5.5f, 41 + l, 25 * ww, 32 + l, 34 * ww, 11 + l, 27 * ww, 8], [e, 4, 38 + l - nose * .3f, 23 * ww, 29 + l - nose * .3f, 31 * ww, 13 + l, 25 * ww, 11]], null, 12, 38, .35f);
+                if (i == 1) second = front;
                 Fringe(front, 1, a + 6, e - 12, 4.5f); if (i == 3) Roundels(front, 1, a + 16, 3, 5.2f);
                 if (i == 1) Chevron(front, 1, (a + e) / 2 + 10, 16, 14);
             }
@@ -304,7 +317,18 @@ public sealed class Halvorn : Family
             Slab("keel", Armour with { Bay = .3f }, [[-190, 20, -20, 24, -24, 20, -38, 9, -44], [-175, 21, -20, 26, -24, 22, -42, 10, -49], [30, 20, -20, 24, -24, 20, -40, 9, -46], [62, 16, -20, 19, -23, 14, -30, 6, -33]], [0], -40, -24, .3f);
             Slab("jaw", Armour with { Bay = .3f }, [[78, 14, -18, 18, -21, 15, -33, 7, -37], [bow - 34, 14, -17, 18, -20, 15, -34, 7, -38], [bow - 12, 11, -15, 14, -18, 11, -28, 5, -31]], [0]);
             Pipes(31 * w, 4, cz - 30, cz + 8, 1.5f, 5, 4);
-            Command(rng.Pick(Citadel.Drum, Citadel.Terraces), rng.Pick(-1, 0, 1) * 6, 43, cz, rng.Range(15, 19));
+            cz = Math.Clamp(cz, cuts[1] + 33, cuts[2] - 55); // room for a reactor hall behind the citadel and a hangar ahead of it
+            var kind = rng.Pick(Citadel.Drum, Citadel.Terraces); bool drum = kind == Citadel.Drum; float cx = drum ? 0 : rng.Pick(0, 2), cs = rng.Range(15, 19);
+            // Seat the citadel so its bridge floor falls on the same 3.2 m grid as the slab's window rows
+            float up = drum ? cs * .33f : cs * .34f * 1.52f; const float grid = ShipModel.DeckPitch;
+            float cy = 12 + grid * MathF.Floor((42.4f + lift[1] + up - 1.5f - 12) / grid) + 1.5f - up; Command(kind, cx, cy, cz, cs);
+            // Bridge front, its right-hand wall and the citadel's face: the drum is round, the terraces have cut corners
+            var (inner, right, face) = drum ? (cz + MathF.Sqrt(cs * cs * .774f - 49), 7f, cz + cs) : (cz + cs * .63f - 2.2f, cx + cs * .55f - .4f, cz + cs * .63f);
+            Rooms(0x747C84, 0x343B44, 0x2E3A48, V(.82f, .92f, 1), 2.1f, 1.9f, [core, second], p =>
+            {
+                var m = p.Warship(cuts[1] + 2.5f, cuts[2] - 2.5f, cz - 5, cy + up, inner, right, face, cy, 31.5f + lift[1]);
+                m.Craft = Find("halvorn").Build(ShipClass.Fighter, recipe.Seed).Mesh; return m;
+            });
             Whiskers(bow - 4, 0, 14, 13, 14, 26); Aerials(front, bow - 80, bow - 14, 5, 12); b.Both(() => { foreach (float z in new[] { -150f, -90, -20, 40 }) b.Cylinder(Surf.Metal, V(9, -46, z), V(9, -46 - rng.Range(8, 9), z), .22f, 5); });
             b.At(V(0, 43, 0), () => { foreach (float z in new[] { 45f, 75f }) { b.At(V(0, -1.6f, z), () => ShipParts.Turret(b, 8.5f, 2, Surf.Hull)); ship.Socket("turret", V(0, 2, z), Vector3.UnitZ, 8.5f); } });
             Stern(-206, 3, 33, 29, rng.Pick(Drive.Bells, Drive.Slots));
@@ -497,10 +521,10 @@ public sealed class Halvorn : Family
         {
             Start("Bill of Lading", 16); var st = Armour with { Panel = 9, PlateHeight = .22f, Gap = .1f, BayDepth = .8f, Bay = .2f };
             int bays = rng.Int(3, 5); float bay = 27, z0 = -bays * bay / 2, z1 = -z0, high = rng.Range(24, 30);
-            Core("spine", 7, 1.4f, [[z0 - 8, 9, 9, 11, 6, 11, -7, 8, -10], [z1 + 6, 9, 9, 11, 6, 11, -7, 8, -10]], .3f);
+            var spine = Core("spine", 7, 1.4f, [[z0 - 8, 9, 9, 11, 6, 11, -7, 8, -10], [z1 + 6, 9, 9, 11, 6, 11, -7, 8, -10]], .3f);
             // Faceted head
-            float n = rng.Range(38, 48); var head = Slab("head", st, [[z1 + 4, 11, 13, 19, 9, 20, -9, 12, -14], [z1 + n * .42f, 11, 13, 19, 9, 20, -9, 12, -14], [z1 + n * .8f, 7, 6.5f, 12, 4, 13.5f, -4.5f, 7, -8.5f], [z1 + n, 4.5f, 1.5f, 7, .5f, 8, -3, 4, -5]], null, -12, 11, .6f);
-            b.At(V(0, 0, z1 + n * .42f), () => { b.Block(Surf.Hull, V(0, 11.5f, -5), 15, 4.5f, 17, 1.4f); for (int i = -3; i <= 3; i++) b.With(Shapes.Frame(V(i * 1.75f, 14.1f, 3.6f), V(0, -1, 0), V(0, 0, 1), V(-1, 0, 0)), () => ShipParts.Window(b, 1.5f, 1.2f, .2f)); b.At(V(-3, 16, -7), () => Greebles.Patch(b, rng.Fork("hd"), 6, 9, 1.8f)); });
+            float n = rng.Range(38, 48), flat = MathF.Max(n * .42f, 18.5f); var head = Slab("head", st, [[z1 + 4, 11, 13, 19, 9, 20, -9, 12, -14], [z1 + flat, 11, 13, 19, 9, 20, -9, 12, -14], [z1 + n * .8f, 7, 6.5f, 12, 4, 13.5f, -4.5f, 7, -8.5f], [z1 + n, 4.5f, 1.5f, 7, .5f, 8, -3, 4, -5]], null, -13, 12.2f, .8f);
+            b.At(V(0, 0, z1 + flat), () => { b.Block(Surf.Hull, V(0, 11.5f, -5), 15, 4.5f, 17, 1.4f); for (int i = -3; i <= 3; i++) b.With(Shapes.Frame(V(i * 1.75f, 14.1f, 3.6f), V(0, -1, 0), V(0, 0, 1), V(-1, 0, 0)), () => ShipParts.Window(b, 1.5f, 1.2f, .2f)); b.At(V(-3, 16, -7), () => Greebles.Patch(b, rng.Fork("hd"), 6, 9, 1.8f)); });
             b.Both(() => { b.Cylinder(Surf.LightWhite, V(3, -1.2f, z1 + n + .4f), V(3, -1.2f, z1 + n + .8f), .7f, 12); b.Beam(Surf.Dark, V(13.5f, -3, z1 + n * .78f), V(19.9f, -3, z1 + n * .44f), 1, 3, .1f); });
             // Cargo blocks: each a stack of dissimilar boxes in one clamp
             foreach (float side in new[] { 1f, -1f })
@@ -534,7 +558,8 @@ public sealed class Halvorn : Family
             }
             b.Both(() => { foreach (float x in new[] { 6.5f, 9.3f }) b.Cylinder(Surf.Metal, V(x, gy - 1.6f, z0 + 2), V(x, gy - 1.6f, z1 - 1), .8f, 10); b.Beam(Surf.Accent, V(4, gy, z0 + 8), V(4, gy, z1 - 8), .7f, .9f); });
             // Tanks and the drive block
-            float e = z0 - 34; Slab("drive", st with { Bay = .7f }, [[e, 9, 11, 15, 8, 16, -8, 10, -13], [e + 8, 11, 14, 18, 9, 19, -9, 12, -15], [z0 - 3, 11, 14, 18, 9, 19, -9, 12, -15]]);
+            float e = z0 - 34; var drive = Slab("drive", st with { Bay = .7f }, [[e, 9, 11, 15, 8, 16, -8, 10, -13], [e + 8, 11, 14, 18, 9, 19, -9, 12, -15], [z0 - 3, 11, 14, 18, 9, 19, -9, 12, -15]]);
+            Rooms(0x8E9482, 0x3A4640, 0x4A3A22, V(1, .9f, .74f), 1.45f, .95f, [spine, head, drive], p => p.Lifter(e, z0, z1 + 4, z1 + n, z1 + flat + 3.5f));
             float tr = rng.Range(5, 6.4f); b.Both(() => { b.Tank(Surf.Metal, V(8.5f, 15.6f + tr, e + 4), V(8.5f, 15.6f + tr, z0 + 9), tr, 26); foreach (float z in new[] { e + 13, z0 - 3 }) { b.At(V(8.5f, 15.6f + tr, z), () => b.ArcBand(Surf.Dark, tr + .1f, .5f, 1.5f, 0, 360, 26)); b.Beam(Surf.Dark, V(8.5f, 12, z), V(8.5f, 16.5f, z), 4, 2); } b.Pipe(Surf.Metal, [V(8.5f, 15.6f + tr, e + 5), V(8.5f, 15.6f + tr, e + 1), V(8.5f, 11, e + 1), V(8.5f, 8, e + 5)], .8f, 8); });
             Stern(e + 1, 0, 17, 14, Drive.Bells); Aerials(head, z1 + 6, z1 + 14, 3, 8); Number(head, z1 + n * .24f, 2.6f, 2.4f); ship.NavLights(V(20.1f, -7.6f, z1 + 13), .8f);
             return ship;

@@ -17,20 +17,43 @@ public sealed class RoomBuilder(ShipModel ship, InteriorModel m, Rng rng)
         var f = new Furnisher(m, rng, Vector3.Normalize(ship.Palette[Surf.Glow].Emissive)); foreach (var r in m.Rooms) f.Furnish(r);
         // The hull was modelled solid and its slabs overlap; carve out everything we now occupy.
         // Opened windows lose their painted pane and frame; both were fitted to the sloping armour, not to the hole.
-        foreach (var w in m.Windows) { var o = Outward(w.Tunnel, ship.Openings[w.Opening].Normal).Grow(.45f); ship.Mesh.Remove(Surf.Window, o); if (Side(w)) ship.Mesh.Remove(Surf.Dark, o); }
-        ship.Mesh.Subtract([.. m.Rooms.Select(r => r.Box.Grow(.12f)), .. m.Windows.Select(w => Outward(w.Tunnel, ship.Openings[w.Opening].Normal))]);
+        foreach (var w in m.Windows)
+        {
+            var n = ship.Openings[w.Opening].Normal; var o = Outward(w, n).Grow(.45f);
+            if (!Side(w)) { ship.Mesh.Remove(Surf.Window, new(o.Min - V(6, 0, 1), o.Max + V(6, 0, 0))); continue; }
+            // The old frame stood out along the slope, so on leaning armour it sits higher or lower than the hole
+            var lean = V(0, n.Y, 0); o = new(Vector3.Min(o.Min, o.Min + lean), Vector3.Max(o.Max, o.Max + lean)); ship.Mesh.Remove(Surf.Window, o); ship.Mesh.Remove(Surf.Dark, o);
+        }
+        ship.Mesh.Subtract([.. m.Rooms.Select(r => r.Box.Grow(.12f)), .. m.Windows.Select(w => Outward(w, ship.Openings[w.Opening].Normal))]);
         foreach (var w in m.Windows.Where(Side)) Sleeve(w);
+        foreach (var r in m.Rooms.Where(r => r.Exposed)) Casing(r);
         bool Side(CutWindow w) => MathF.Abs(ship.Openings[w.Opening].Normal.Z) < .9f;
     }
 
     /// <summary>Level frame around a window hole, deep enough to cover the gap wherever the armour slopes away from it.</summary>
     private void Sleeve(CutWindow w)
     {
-        const float t = .16f; var q = w.Tunnel; float s = MathF.Sign(ship.Openings[w.Opening].Normal.X), x = s > 0 ? q.Max.X : q.Min.X, x0 = x - s * .75f, x1 = x + s * .6f, y = q.Centre.Y, z = q.Centre.Z; var mesh = ship.Mesh; mesh.Tint = 1;
+        float t = w.IsField ? .7f : .16f; var q = w.Tunnel; float s = MathF.Sign(ship.Openings[w.Opening].Normal.X), x = s > 0 ? q.Max.X : q.Min.X, x0 = x - s * .75f, x1 = x + s * w.Reach, y = q.Centre.Y, z = q.Centre.Z; var mesh = ship.Mesh; mesh.Tint = 1;
         foreach (float e in new[] { -1f, 1f }) { float yy = y + e * (q.Size.Y + t) / 2, zz = z + e * (q.Size.Z + t) / 2; mesh.Beam(Surf.Dark, V(x0, yy, z), V(x1, yy, z), q.Size.Z + t * 2, t); mesh.Beam(Surf.Dark, V(x0, y, zz), V(x1 - s * .01f, y, zz), t, q.Size.Y); }
+        if (!w.IsField) return;
+        // Runway lights along the upper lip; the lower one is mostly buried in the armour that slopes out below it
+        for (float a = q.Min.Z + 1; a < q.Max.Z; a += 2.4f) mesh.Beam(Surf.LightWhite, V(x1 - s * .1f, q.Max.Y + t / 2, a), V(x1 + s * .06f, q.Max.Y + t / 2, a), .7f, .14f, 0);
     }
 
-    private static Box Outward(Box t, Vector3 n) => MathF.Abs(n.Z) > .9f ? new(t.Min, t.Max + V(0, 0, 4)) : n.X > 0 ? new(t.Min, t.Max + V(1.9f, 0, 0)) : new(t.Min - V(1.9f, 0, 0), t.Max);
+    /// <summary>Plated tube around a room that has no hull over it.</summary>
+    private void Casing(Room r)
+    {
+        var q = r.Box.Grow(.3f); var c = q.Centre; float z0 = r.Box.Min.Z, z1 = r.Box.Max.Z; var o = ship.Mesh; int n = Math.Max(1, (int)((z1 - z0) / 4.5f)); var cr = rng.Fork("casing");
+        for (int i = 0; i < n; i++)
+        {
+            float a = float.Lerp(z0, z1, (float)i / n), e = float.Lerp(z0, z1, (i + 1f) / n); o.Tint = cr.Range(.85f, 1.12f); var s = i % 5 == 2 ? Surf.Accent : Surf.Hull;
+            foreach (float k in new[] { -1f, 1f }) { o.Beam(s, V(c.X + k * (q.Size.X / 2 - .07f), c.Y, a), V(c.X + k * (q.Size.X / 2 - .07f), c.Y, e), .14f, q.Size.Y, 0); o.Beam(s, V(c.X, c.Y + k * (q.Size.Y / 2 - .07f), a), V(c.X, c.Y + k * (q.Size.Y / 2 - .07f), e), q.Size.X, .14f, 0); }
+            foreach (float k in new[] { -1f, 1f }) { o.Beam(Surf.Dark, V(c.X + k * q.Size.X / 2, c.Y, a - .15f), V(c.X + k * q.Size.X / 2, c.Y, a + .15f), .2f, q.Size.Y + .2f, .05f); o.Beam(Surf.Dark, V(c.X, c.Y + k * q.Size.Y / 2, a - .15f), V(c.X, c.Y + k * q.Size.Y / 2, a + .15f), q.Size.X + .2f, .2f, .05f); }
+        }
+        o.Tint = 1;
+    }
+
+    private static Box Outward(CutWindow w, Vector3 n) { var t = w.Tunnel; float d = w.Reach + 1.3f; return MathF.Abs(n.Z) > .9f ? new(t.Min, t.Max + V(0, 0, 4)) : n.X > 0 ? new(t.Min, t.Max + V(d, 0, 0)) : new(t.Min - V(d, 0, 0), t.Max); }
 
     private MeshBuilder b = null!; private Room room = null!; private Rng rr = null!;
 
@@ -121,7 +144,7 @@ public sealed class RoomBuilder(ShipModel ship, InteriorModel m, Rng rng)
     private (Vector3 color, float power) Mood() => room.Kind switch
     {
         "bridge" => (V(.62f, .82f, 1), 2.6f), "med bay" or "washroom" => (V(.85f, .97f, 1), 13), "galley" => (V(1, .95f, .85f), 12), "server room" => (V(.45f, .7f, 1), 6), "hydroponics" => (V(1, .55f, .95f), 8),
-        "engine room" => (V(1, .72f, .42f), 85), "cargo hold" or "loading bay" => (V(1, .88f, .68f), 95), "machinery" or "life support" or "workshop" => (V(1, .8f, .55f), 10), "lounge" or "captain" or "observation" => (V(1, .74f, .48f), 8), _ => (V(1, .86f, .68f), 9),
+        "engine room" => (V(1, .72f, .42f), 85), "cargo hold" or "loading bay" => (V(1, .88f, .68f), 95), "machinery" or "life support" or "workshop" => (V(1, .8f, .55f), 10), "lounge" or "captain" or "observation" => (V(1, .74f, .48f), 8), "hangar" => (V(.86f, .93f, 1), 120), "war room" => (V(.45f, .65f, 1), 4), "brig" => (V(1, .5f, .4f), 7), "corridor" or "lobby" or "stairs" or "barracks" => (m.LampColor, 9), _ => (m.LampColor, 9),
     };
 
     private void Lamp(Vector3 p, float w, float l, float range, float scale = 1)
@@ -202,7 +225,7 @@ public sealed class RoomBuilder(ShipModel ship, InteriorModel m, Rng rng)
         Lining(b, w, h, depth, Surf.WallDark);
         // Pane near the outside, visible from both sides
         float d = depth - .12f; Vector3 A = w.Point(u0, h.V0, -d), B = w.Point(u1, h.V0, -d), C = w.Point(u1, h.V1, -d), D = w.Point(u0, h.V1, -d); Face(b, Surf.Clear, A, B, C, D, w.Normal); Face(b, Surf.Clear, A, B, C, D, -w.Normal);
-        if (u1 - u0 < 4) return;
+        if (u1 - u0 < 4 || c.IsField) return;
         int n = (int)((u1 - u0) / 2.4f); for (int i = 1; i < n; i++) { float u = u0 + (u1 - u0) * i / n; b.Beam(Surf.Dark, w.Point(u, (h.V0 + h.V1) / 2, -d + .1f), w.Point(u, (h.V0 + h.V1) / 2, -d - .2f), .1f, h.V1 - h.V0, .1f); }
     }
 }

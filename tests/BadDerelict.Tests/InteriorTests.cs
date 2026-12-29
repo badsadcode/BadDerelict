@@ -22,6 +22,45 @@ public class InteriorTests
         foreach (var kind in new[] { "bridge", "engine room", "cargo hold", "loading bay", "mess hall", "med bay", "captain", "stairs", "lift" }) Assert.Contains(s.Interior!.Rooms, q => q.Kind == kind);
     }
 
+    private static ShipModel Other(string what, ulong seed)
+    {
+        var s = Family.Build(what switch { "hauler" => new("grubb", ShipClass.Freighter, seed), "lifter" => new("halvorn", ShipClass.Freighter, seed, "lifter"), "bulk" => new("halvorn", ShipClass.Freighter, seed, "bulk"), _ => new ShipRecipe("halvorn", ShipClass.Warship, seed, "monolith") });
+        s.BuildInterior(); return s;
+    }
+
+    [Theory] [CombinatorialShips(1, 2, 3, 4, 5, 6, 7, 8)]
+    public void OtherShipsCanBeWalkedToo(string what, ulong seed)
+    {
+        var s = Other(what, seed); var m = s.Interior!; var r = new Walker(m).Report();
+        Assert.True(r.Ok, JsonSerializer.Serialize(r)); Assert.DoesNotContain(m.Rooms, q => q.Kind == "?");
+        foreach (var kind in new[] { "bridge", "captain", "engine room", "mess hall" }) Assert.Contains(m.Rooms, q => q.Kind == kind);
+        for (int i = 0; i < m.Rooms.Count; i++) for (int j = 0; j < i; j++) Assert.False(m.Rooms[i].Box.Overlaps(m.Rooms[j].Box, .01f), $"{m.Rooms[i].Kind} {i} and {m.Rooms[j].Kind} {j}");
+        Assert.True(m.Windows.Count >= 4, $"only {m.Windows.Count} real windows");
+        if (what == "monolith") { Assert.Equal(2, m.Windows.Count(w => w.IsField)); Assert.True(m.Slots.Count(q => q.Kind == "fighter") >= 4); }
+    }
+
+    /// <summary>Looking outward from behind any wall there must be hull. A room that pokes through its armour leaves a hole here.</summary>
+    [Theory] [CombinatorialShips(2, 4, 5, 6, 7, 8)] [InlineData("bulk", 1ul)] [InlineData("bulk", 2ul)]
+    public void NoRoomPokesThroughTheHull(string what, ulong seed)
+    {
+        var s = Other(what, seed); var m = s.Interior!; var rd = new Renderer(s, 16); var bad = new List<string>();
+        foreach (var r in m.Rooms)
+        {
+            var (c, h) = (r.Box.Centre, r.Box.Size / 2);
+            foreach (var n in new[] { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ })
+            {
+                var u = MathF.Abs(n.Y) > .5f ? Vector3.UnitX : Vector3.UnitY; var v = Vector3.Cross(n, u);
+                for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++)
+                {
+                    var p = c + (n * (Vector3.Abs(n) * h).Length() + u * (Vector3.Abs(u) * h).Length() * (i * .47f + .013f) + v * (Vector3.Abs(v) * h).Length() * (j * .47f + .017f)) + n * .02f; // off-centre: a ray exactly along the hull's centre seam slips through
+                    if (m.Doors.Any(d => Vector3.Distance(d.Position + new Vector3(0, d.Height / 2, 0), p) < MathF.Max(d.Width, d.Height) * .75f) || m.Windows.Any(w => w.Tunnel.Grow(.3f).Contains(p)) || rd.Clearance(p, n) < 199) continue;
+                    bad.Add($"{r.Kind} {r.Id} at {p} facing {n}");
+                }
+            }
+        }
+        Assert.True(bad.Count == 0, $"{bad.Count}: " + string.Join("; ", bad.Take(14)));
+    }
+
     [Theory] [InlineData(1)] [InlineData(4)] [InlineData(7)]
     public void RoomsDoNotOverlapAndStayInsideTheHull(ulong seed)
     {
@@ -81,4 +120,10 @@ public class InteriorTests
 
     [Fact]
     public void ShipsWithoutInteriorsSaySo() => Assert.Contains("no interior yet", Assert.Throws<ArgumentException>(() => Family.Build(new("grubb", ShipClass.Fighter, 1)).BuildInterior()).Message);
+}
+
+/// <summary>Every new layout at each of the given seeds.</summary>
+public sealed class CombinatorialShipsAttribute(params int[] seeds) : Xunit.Sdk.DataAttribute
+{
+    public override IEnumerable<object[]> GetData(System.Reflection.MethodInfo m) => from w in new[] { "hauler", "lifter", "monolith" } from s in seeds select new object[] { w, (ulong)s };
 }

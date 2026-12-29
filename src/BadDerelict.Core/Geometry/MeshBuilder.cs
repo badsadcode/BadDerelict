@@ -140,6 +140,18 @@ public sealed class MeshBuilder
         }
     }
 
+    /// <summary>Copies another finished mesh in under the current transform.</summary>
+    public void Append(MeshBuilder other)
+    {
+        foreach (var t in other._tris)
+        {
+            var (p, q, r) = (Vector3.Transform(t.A, _m), Vector3.Transform(t.B, _m), Vector3.Transform(t.C, _m)); if (_flip) (q, r) = (r, q);
+            _tris.Add(t with { A = p, B = q, C = r, N = Vector3.Normalize(Vector3.Cross(q - p, r - p)) });
+        }
+    }
+
+    public (Vector3 min, Vector3 max) Extent() => _tris.Aggregate((new Vector3(float.MaxValue), new Vector3(float.MinValue)), (e, t) => (Vector3.Min(e.Item1, Vector3.Min(t.A, Vector3.Min(t.B, t.C))), Vector3.Max(e.Item2, Vector3.Max(t.A, Vector3.Max(t.B, t.C)))));
+
     /// <summary>Drops every triangle of one surface that lies completely inside the box.</summary>
     public void Remove(Surf surf, Interiors.Box box) => _tris.RemoveAll(t => t.Surface == surf && box.Contains(t.A) && box.Contains(t.B) && box.Contains(t.C));
 

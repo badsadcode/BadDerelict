@@ -86,7 +86,7 @@ public static class ShipParts
     {
         float f = height * 0.16f;
         Vector3[] R(float hx, float hz, float y) => [new(-hx, y, -hz), new(-hx, y, hz), new(hx, y, hz), new(hx, y, -hz)];
-        var o = R(height / 2 + f, len / 2 + f, -0.02f); var t = R(height / 2 + f * 0.6f, len / 2 + f * 0.6f, proud); var i = R(height / 2, len / 2, proud); var g = R(height / 2 * .96f, len / 2 * .98f, proud * 0.45f);
+        var o = R(height / 2 + f, len / 2 + f, -0.02f); var t = R(height / 2 + f * 0.6f, len / 2 + f * 0.6f, proud); var i = R(height / 2, len / 2, proud); var g = R(height / 2 * .96f, len / 2 * .98f, MathF.Max(proud * 0.45f, proud - .35f)); // never deeper than the plating it stands on
         for (int k = 0; k < 4; k++)
         {
             int j = (k + 1) % 4;

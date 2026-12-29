@@ -4,7 +4,7 @@ Procedural spaceships for games, from *Bad Ideas Works*. Engine-agnostic, writte
 
 ![Halvorn monolith](docs/hero.jpg)
 
-**Status: hulls, and the first ship you can walk through.** Interiors work for one design so far (`halvorn` freighter `bulk`). The editor, explore mode, stations and derelicts come next.
+**Status: hulls, and four ships you can walk through.** The editor, explore mode, stations and derelicts come next.
 
 ## Try it
 
@@ -30,9 +30,16 @@ Without an interior, windows are framed glowing panels. With one, many of them b
 
 ## Interiors
 
-![Rooms aboard Overdue Inspection](docs/interior.jpg)
+![Hangar of the monolith warship, seen from outside](docs/bay.jpg)
 
-![Looking in from outside](docs/look-in.jpg)
+![Rooms aboard Weight of Evidence, Bill of Lading and Overtime](docs/interiors.jpg)
+
+| Ship | Select with | Inside |
+|---|---|---|
+| Overtime | `--family grubb --class freighter` | Small crew. Two decks in the head, a tower with captain and bridge, and a long tube through the truss to the reactor |
+| Overdue Inspection | `--family halvorn --design bulk` | Three crew decks over cargo halls ([rooms](docs/interior.jpg), [from outside](docs/look-in.jpg)) |
+| Bill of Lading | `--family halvorn --design lifter` | Crew in the nose, reactor in the stern, a cargo passage between them |
+| Weight of Evidence | `--family halvorn --class warship --design monolith` | Fighter hangar open to both flanks, three crew decks above it, a shaft up to the bridge. Only the middle of the ship is inhabited; the rest is painted windows |
 
 ```bash
 dotnet run -c Release --project src/BadDerelict.Cli -- generate --family halvorn --class freighter --design bulk --interior
@@ -43,6 +50,7 @@ dotnet run -c Release --project src/BadDerelict.Cli -- generate --family halvorn
 | `tour` | One picture per kind of room, or `--room bridge,galley,42` |
 | `render --room captain` | A view inside one room; `--eye x,y,z --at x,y,z` for any other spot |
 | `plan` | [Deck plans](docs/plan.svg) as SVG |
+| `list` | Which designs have interiors |
 | `rooms` | Room list with ids, sizes and positions |
 | `check --interior` | Walks the ship and reports what cannot be reached |
 
@@ -50,13 +58,15 @@ Rooms and hull share one space: the hull is carved out around the rooms, and a w
 
 In the `.glb`, every room is its own node (`interior/room_12_galley`) so an engine can cull or stream it, with its lights (`KHR_lights_punctual`) and slots (`slot_bunk_7`, `slot_loot_12`, ...) as children. A slot's local +Z is the direction a user faces or a prop looks. The `.json` adds rooms, doors, ladders, lift stops and box collision.
 
-Doors are open doorways: position, size and direction are data, and the game supplies the moving leaf. Lift cars are part of the room mesh for now.
+Doors are open doorways: position, size and direction are data, and the game supplies the moving leaf. Lift cars are part of the room mesh for now. The hangar's launch openings are likewise just open (`launchOpening` in the `.json`): the energy field is yours to draw. Parked fighters are part of the hangar mesh, each with a `slot_fighter` where a pilot would board.
+
+A whole warship interior is heavy: about 1.3 million triangles and 100 MB, with no LODs yet. Stream it by room.
 
 ## The shipyards
 
 ![Halvorn layouts](docs/halvorn.jpg)
 
-![The other three yards](docs/lineup.jpg)
+![All four yards](docs/lineup.jpg)
 
 | Key | Yard | Character |
 |---|---|---|
@@ -87,7 +97,7 @@ dotnet run -c Release --project src/BadDerelict.Cli -- lineup --family halvorn -
 | `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays, vents and exposed guts |
 | `Core/Parts` | Engines, turrets, windows, machinery |
 | `Core/Families` | One file per shipyard; ship designs live here |
-| `Core/Interiors` | `Planner` decides where rooms go, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot |
+| `Core/Interiors` | `Planner` is the vocabulary for placing rooms, `Layouts` has one method per kind of ship, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot |
 | `Core/Materials` | Palettes and procedural textures |
 | `Core/Export` | glTF, JSON, PNG |
 | `Render` | CPU path tracer used for previews and geometry checks |

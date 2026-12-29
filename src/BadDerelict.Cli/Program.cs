@@ -25,7 +25,7 @@ Common options
   --design KEY      pick a layout ('list' shows them); otherwise the seed chooses
   --out PATH        output directory (generate, lineup) or file (render); default out/
   --tex N           texture size, default 1024
-  --interior        build rooms too (generate, render, check); halvorn bulk only for now
+  --interior        build rooms too (generate, render, check); 'list' shows which designs have them
 Render options
   --look studio|space|silhouette|facing     facing paints inside-out faces red
   --yaw 38 --pitch 18 --zoom 1 --width 1600 --height 900 --samples 48 --ortho
@@ -41,7 +41,7 @@ try
     var o = new Options(args[1..]);
     object result = args[0] switch
     {
-        "list" => new { families = Family.All.Select(f => new { key = f.Key, name = f.Name, designs = Enum.GetValues<ShipClass>().ToDictionary(c => c.ToString().ToLowerInvariant(), f.Designs) }), classes = Enum.GetNames<ShipClass>().Select(c => c.ToLowerInvariant()) },
+        "list" => new { families = Family.All.Select(f => new { key = f.Key, name = f.Name, designs = Enum.GetValues<ShipClass>().ToDictionary(c => c.ToString().ToLowerInvariant(), f.Designs), interiors = WithInterior(f) }), classes = Enum.GetNames<ShipClass>().Select(c => c.ToLowerInvariant()) },
         "generate" => Generate(o),
         "render" => RenderOne(o),
         "lineup" => Lineup(o),
@@ -114,6 +114,10 @@ static (Vector3 eye, Vector3 at) StandIn(Room r, InteriorModel m, Renderer rd)
 }
 
 static string Slug(ShipModel s) => $"{s.Recipe.Family}-{s.Recipe.Class.ToString().ToLowerInvariant()}-{(s.Recipe.Design is { } d ? d + "-" : "")}{s.Recipe.Seed}";
+
+/// Asks the ships themselves, so this can never disagree with what 'generate --interior' accepts.
+static List<string> WithInterior(Family f) =>
+    [.. from c in Enum.GetValues<ShipClass>() from d in f.Designs(c).DefaultIfEmpty() where Family.Build(new(f.Key, c, 1, d)).SupportsInterior select $"{c.ToString().ToLowerInvariant()} {d}".Trim()];
 
 static object Generate(Options o)
 {

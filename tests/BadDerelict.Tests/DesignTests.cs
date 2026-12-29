@@ -19,7 +19,7 @@ public class DesignTests
     public void LayoutIsSoundAcrossSeeds(string family, ShipClass cls, string design) => Parallel.For(1, 6, seed =>
     {
         var s = Family.Build(new(family, cls, (ulong)seed, design));
-        Assert.InRange(s.Mesh.TriangleCount, 3000, 200_000);
+        Assert.InRange(s.Mesh.TriangleCount, 3000, 230_000);
         Assert.All(s.SubMeshes, m => Assert.True(m.Vertices.All(v => float.IsFinite(v.Position.LengthSquared()) && MathF.Abs(v.Normal.Length() - 1) < .01f)));
         Assert.True(new Renderer(s, 16).BackfaceRatio(15000) < .01f, $"inside-out faces, seed {seed}");
         Assert.Contains(s.Sockets, k => k.Kind == "engine");

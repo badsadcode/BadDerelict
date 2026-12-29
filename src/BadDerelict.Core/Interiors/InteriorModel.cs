@@ -54,6 +54,8 @@ public sealed class Room(int id, string kind, Box box)
     /// <summary>Floor areas that must stay clear: door swings, stair feet, main aisles.</summary>
     public List<Box> KeepClear { get; } = [];
     public List<Box> Furniture { get; } = [];
+    /// <summary>Runs outside the hull, so it needs a casing of its own.</summary>
+    public bool Exposed { get; set; }
     public bool IsPassage => Kind is "corridor" or "stairs" or "lift" or "lobby";
 }
 
@@ -66,7 +68,9 @@ public sealed record RoomLight(int Room, Vector3 Position, Vector3 Color, float 
 public sealed record Slot(int Room, string Kind, Vector3 Position, Vector3 Forward);
 
 /// <summary>Window with a real opening: index into the ship's openings, and the room behind it.</summary>
-public sealed record CutWindow(int Opening, int Room, Box Tunnel);
+/// <param name="Reach">How far the opening's sleeve sticks out past the tunnel, to clear sloping armour.</param>
+/// <param name="IsField">A launch opening held shut by an energy field instead of glass.</param>
+public sealed record CutWindow(int Opening, int Room, Box Tunnel, float Reach = .6f, bool IsField = false);
 
 public sealed record Ladder(Vector3 Foot, Vector3 Facing, float TopY);
 public sealed record Lift(int Room, Box Shaft, float[] Stops);
@@ -83,6 +87,10 @@ public sealed class InteriorModel
     /// <summary>Static collision, including walls, floors, stairs and furniture.</summary>
     public List<Box> Solids { get; } = [];
     public Vector3 Start { get; set; }
+    /// <summary>Tint of ordinary lamps; gives each ship its own mood.</summary>
+    public Vector3 LampColor { get; set; } = new(1, .86f, .68f);
+    /// <summary>Small craft parked in the hangar.</summary>
+    public MeshBuilder? Craft { get; set; }
     public Vector3 StartFacing { get; set; } = Vector3.UnitZ;
     /// <summary>Texture tile size for room meshes, in metres.</summary>
     public const float TexScale = 3f;

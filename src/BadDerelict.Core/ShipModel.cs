@@ -11,7 +11,7 @@ public enum ShipClass { Fighter, Freighter, Warship }
 /// <summary>Named attachment point for the game: engines, guns, docking, lights. Direction points out of the ship.</summary>
 public sealed record Socket(string Kind, Vector3 Position, Vector3 Direction, float Size);
 
-/// <summary>A window seen from outside. Interiors will cut matching openings on the same deck. Deck -1 means a spinning ring, whose curved floor is not a flat reserve.</summary>
+/// <summary>A window seen from outside. Interiors will cut matching openings on the same deck. Deck -1 means it belongs to no reserved deck: a spinning ring, a bridge tower, a launch opening.</summary>
 public sealed record Opening(int Deck, Vector3 Position, Vector3 Normal, float Width, float Height);
 
 /// <summary>Horizontal space reserved for an interior deck. FloorY is walkable height.</summary>
@@ -44,7 +44,7 @@ public sealed class ShipModel(ShipRecipe recipe, string name, Palette palette, f
     public Interiors.InteriorModel BuildInterior()
     {
         if (Interior != null) return Interior;
-        if (InteriorPlan is null) throw new ArgumentException($"{Name} has no interior yet. Try --family halvorn --class freighter --design bulk.");
+        if (InteriorPlan is null) throw new ArgumentException($"{Name} has no interior yet. Run 'badderelict list' to see which designs do.");
         if (_built != null) throw new InvalidOperationException("BuildInterior must be called before the exterior mesh is used.");
         var plan = InteriorPlan(); new Interiors.RoomBuilder(this, plan, new Rng(Recipe.Seed).Fork("interior")).Build();
         return Interior = plan;

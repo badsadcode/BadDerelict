@@ -168,7 +168,7 @@ public static class GlbExporter
                 doors = n.Doors.Select(d => new { d.Id, d.A, d.B, position = A(d.Position), normal = A(d.Normal), d.Width, d.Height, d.HasLeaf }),
                 lights = n.Lights.Select(l => new { l.Room, position = A(l.Position), color = A(l.Color), l.Intensity, l.Range, l.Flickers }),
                 slots = n.Slots.Select(q => new { q.Room, q.Kind, position = A(q.Position), forward = A(q.Forward) }),
-                windows = n.Windows.Select(w => new { w.Room, window = w.Opening }),
+                windows = n.Windows.Select(w => new { w.Room, window = w.Opening, launchOpening = w.IsField }),
                 ladders = n.Ladders.Select(l => new { foot = A(l.Foot), facing = A(l.Facing), l.TopY }),
                 lifts = n.Lifts.Select(l => new { l.Room, min = A(l.Shaft.Min), max = A(l.Shaft.Max), l.Stops }),
                 collision = n.Solids.Select(b => (float[])[.. A(b.Min), .. A(b.Max)]),

@@ -34,9 +34,13 @@ public sealed class Furnisher(InteriorModel m, Rng rng, Vector3 glow)
         switch (room.Kind)
         {
             case "crew cabin": Many(room.Area > 30 ? 3 : 2, Bunk); Lockers(3); Desk(); if (room.Area > 32) Table(1.4f, .8f, 2); Shelf(); if (room.Area > 40) { Sofa(); Lockers(3); } if (r.Chance(.6f)) Pot(); break;
+            case "barracks": Many(3 + (int)(room.Area / 9), Bunk); Many(1 + big, () => Lockers(4)); Table(2.0f, .85f, 3); BenchSeat(); break;
+            case "brig": Many(2, Bunk); Stall(); Desk(); GunRack(); break;
+            case "war room": Holo(3.0f, 1.6f); Many(4, () => Console(2.2f)); Many(2, Rack); break;
+            case "hangar": Hangar(); break;
             case "officer cabin": Bed(1.1f); Desk(); Lockers(2); Sofa(); if (room.Area > 34) Table(1.1f, .7f, 0, .45f); Shelf(); Pot(); if (room.Area > 44) { Cabinet(); Pot(); } break;
             case "captain": Bed(1.7f); Table(1.8f, 1, 2); Sofa(); Lockers(2); Shelf(); Shelf(); Desk(); Pot(); Pot(); break;
-            case "mess hall": Counter(); Many(2 + big, () => Table(2.4f, .85f, 3)); Counter(); Vending(); Vending(); Pot(); break;
+            case "mess hall": Counter(); if (!Table(2.4f, .85f, 3)) Table(1.6f, .8f, 2); Many(1 + big, () => Table(2.4f, .85f, 3)); Counter(); Vending(); Vending(); Pot(); break;
             case "galley": Counter(); Counter(); Fridge(); Fridge(); Table(1.8f, .9f, 0); Shelf(); break;
             case "med bay": Many(2 + big / 2, MedBed); Console(1.6f); Cabinet(); Cabinet(); Desk(); break;
             case "washroom": Many(2, Stall); Sinks(); Shower(); Shower(); Lockers(2); Stall(); break;
@@ -50,12 +54,12 @@ public sealed class Furnisher(InteriorModel m, Rng rng, Vector3 glow)
             case "machinery": Many(1 + big, () => MachineIsland(1.8f, 1.9f, 2.6f)); Many(2 + big, Machine); Console(1.2f); Drums(); break;
             case "life support": Many(2 + big, Tank); Many(1 + big / 2, () => MachineIsland(1.6f, 1.7f, 2.4f)); Machine(); Console(1.6f); break;
             case "hydroponics": Many(2 + big, GrowIsland); Many(3, GrowRack); Workbench(); break;
-            case "suit room": Many(4 + big, Suit); BenchSeat(); Lockers(3); Cabinet(); break;
+            case "suit room": Many(5 + big * 2, Suit); Many(1 + big, BenchSeat); if (room.Area > 40) Table(1.8f, .8f, 0); Lockers(3); Cabinet(); break;
             case "armoury": Many(3, GunRack); Table(2, .9f, 0, .95f); Lockers(3); Crates(); break;
             case "cargo office": Desk(); Desk(); Cabinet(); Shelf(); Lockers(2); Pot(); break;
             case "storage": Many(3 + big, Shelf); Many(1 + big, Crates); Drums(); break;
             case "corridor": Many((int)(room.Walls.Max(w => w.Length) / 14), CorridorProp); break;
-            case "lobby": Crates(); BenchSeat(); Lockers(2); break;
+            case "lobby": Crates(); BenchSeat(); Lockers(2); if (room.Area > 50) { Many(2, Crates); Drums(); Many(2, Pot); BenchSeat(); Console(1.6f); Vending(); Sofa(); } break;
             case "cargo passage": Drums(); Crates(); break;
             case "engine room": EngineRoom(); break;
             case "cargo hold": Hold(); break;
@@ -80,10 +84,12 @@ public sealed class Furnisher(InteriorModel m, Rng rng, Vector3 glow)
         var box = World(new(V(-size.X / 2, 0, z0), V(size.X / 2, size.Y, z1)));
         if (!room.Box.Grow(.01f).Contains(box.Min) || !room.Box.Grow(.01f).Contains(box.Max)) return false;
         if (room.KeepClear.Any(k => k.Overlaps(box, .01f)) || room.Furniture.Any(k => k.Overlaps(box, .01f))) return false;
-        var stand = Vector3.Transform(V(0, 0, z1 + .4f), f); if (use) stands.Add(stand);
+        int before = stands.Count; if (use) stands.Add(Vector3.Transform(V(0, 0, z1 + .4f), f));
+        // Seats line both long sides of a table, so somebody has to be able to get to both
+        if (centred && marks.Any(k => k.Kind == "seat")) foreach (float s in new[] { -1f, 1f }) stands.Add(Vector3.Transform(V(0, 0, s * (z1 + .4f)), f));
         room.Furniture.Add(box);
-        if (!Connected()) { room.Furniture.RemoveAt(room.Furniture.Count - 1); if (use) stands.RemoveAt(stands.Count - 1); return false; }
-        foreach (var s in solids ?? [new(V(-size.X / 2, 0, z0), V(size.X / 2, size.Y, z1))]) m.Solids.Add(World(s));
+        if (!Connected()) { room.Furniture.RemoveAt(room.Furniture.Count - 1); stands.RemoveRange(before, stands.Count - before); return false; }
+        foreach (var q in solids ?? [new(V(-size.X / 2, 0, z0), V(size.X / 2, size.Y, z1))]) m.Solids.Add(World(q));
         foreach (var k in marks) m.Slots.Add(new(room.Id, k.Kind, Vector3.Transform(k.Pos, f), Vector3.Normalize(Vector3.TransformNormal(k.Forward, f))));
         float tint = b.Tint; b.Tint = r.Range(.9f, 1.1f); b.With(f, draw); b.Tint = tint;
         return true;
@@ -243,7 +249,7 @@ public sealed class Furnisher(InteriorModel m, Rng rng, Vector3 glow)
         if (r.Chance(.6f)) b.With(Matrix4x4.CreateRotationZ(.3f) * Matrix4x4.CreateTranslation(.62f, .62f, .32f), () => b.Beam(Surf.Accent, Vector3.Zero, V(0, 0, .12f), .36f, .36f, .3f));
     }, new Mark("seat", V(-.46f, .45f, .5f), Out), new Mark("seat", V(.46f, .45f, .5f), Out));
 
-    private void Table(float w, float d, int seats, float h = .75f) => OnFloor(w, h + .3f, seats > 0 ? d + 1.3f : d, false, () =>
+    private bool Table(float w, float d, int seats, float h = .75f) => OnFloor(w, h + .3f, seats > 0 ? d + 1.3f : d, false, () =>
     {
         b.Beam(Surf.Trim, V(-w / 2, h - .03f, 0), V(w / 2, h - .03f, 0), d, .06f, .2f); foreach (float x in new[] { -w * .32f, w * .32f }) { b.Block(Surf.Trim, V(x, 0, 0), .1f, h - .06f, d * .5f, .02f); b.Block(Surf.Dark, V(x, 0, 0), .16f, .05f, d * .8f, .02f); }
         for (int i = 0; i < 4; i++) { if (r.Chance(.35f)) continue; float x = (i - 1.5f) * w * .22f, z = r.Range(-.25f, .25f) * d; if (r.Chance(.5f)) b.Cylinder(r.Pick(Surf.Decal, Surf.Metal, Surf.Accent), V(x, h, z), V(x, h + .1f, z), .04f, 8); else b.Block(r.Pick(Surf.Dark, Surf.Decal), V(x, h, z), .26f, .02f, .18f, .01f); }
@@ -378,11 +384,11 @@ public sealed class Furnisher(InteriorModel m, Rng rng, Vector3 glow)
         // Helm stations under the viewport: low enough to see over, seats facing the bow
         foreach (float x in new[] { -5.1f, -1.75f, 1.75f, 5.1f })
             Try(Shapes.Frame(f.Point(mid + x, 0, .1f), f.U, Vector3.UnitY, f.Normal), V(2.4f, 1.5f, 1.75f), false, false, () => { ConsoleShape(2.4f, .8f); PilotSeat(V(0, 0, 1.15f), .82f); }, [new("pilot_seat", V(0, .45f, 1.15f), In), new("console", V(0, .8f, .45f), Out)], [new(V(-1.2f, 0, 0), V(1.2f, .8f, .65f)), new(V(-.3f, 0, .85f), V(.3f, 1.1f, 1.6f))]);
-        float cz = room.Box.Max.Z - 5.2f; var y = Vector3.UnitY;
-        Try(Shapes.Frame(V(0, room.Floor, cz), -Vector3.UnitX, y, -Vector3.UnitZ), V(2.4f, 1.8f, 2.2f), true, false, () => { b.Block(Surf.Trim, Vector3.Zero, 2.3f, .18f, 2.1f, .05f); PilotSeat(V(0, .18f, .15f)); foreach (float x in new[] { -.85f, .85f }) { b.Beam(Surf.Trim, V(x, .18f, -.4f), V(x, .95f, -.45f), .1f, .1f); Screen(x, .95f, -.5f, .5f, .34f, false); } }, [new("captain_seat", V(0, .65f, .15f), In)]);
+        float cz = room.Box.Max.Z - 5.2f, cx = room.Box.Centre.X; var y = Vector3.UnitY;
+        Try(Shapes.Frame(V(cx, room.Floor, cz), -Vector3.UnitX, y, -Vector3.UnitZ), V(2.4f, 1.8f, 2.2f), true, false, () => { b.Block(Surf.Trim, Vector3.Zero, 2.3f, .18f, 2.1f, .05f); PilotSeat(V(0, .18f, .15f)); foreach (float x in new[] { -.85f, .85f }) { b.Beam(Surf.Trim, V(x, .18f, -.4f), V(x, .95f, -.45f), .1f, .1f); Screen(x, .95f, -.5f, .5f, .34f, false); } }, [new("captain_seat", V(0, .65f, .15f), In)]);
         // Two rows of duty stations flank the captain, all facing the bow
         foreach (float z in new[] { cz + .4f, cz - 2.9f }) foreach (float x in new[] { -5.6f, 5.6f })
-            Try(Shapes.Frame(V(x, room.Floor, z + 1.1f), -Vector3.UnitX, y, -Vector3.UnitZ), V(3.2f, 1.5f, 1.8f), false, false, () => { ConsoleShape(3.2f, .95f); foreach (float q in new[] { -.8f, .8f }) { Screen(q, 1.08f, .08f, 1.1f, .42f); Chair(q, 1.2f, -1); } }, [new("seat", V(-.8f, .49f, 1.2f), In), new("seat", V(.8f, .49f, 1.2f), In), new("console", V(0, .9f, .45f), Out)], [new(V(-1.6f, 0, 0), V(1.6f, 1.4f, .65f)), new(V(-1.05f, 0, .95f), V(-.55f, .5f, 1.45f)), new(V(.55f, 0, .95f), V(1.05f, .5f, 1.45f))]);
+            Try(Shapes.Frame(V(cx + x, room.Floor, z + 1.1f), -Vector3.UnitX, y, -Vector3.UnitZ), V(3.2f, 1.5f, 1.8f), false, false, () => { ConsoleShape(3.2f, .95f); foreach (float q in new[] { -.8f, .8f }) { Screen(q, 1.08f, .08f, 1.1f, .42f); Chair(q, 1.2f, -1); } }, [new("seat", V(-.8f, .49f, 1.2f), In), new("seat", V(.8f, .49f, 1.2f), In), new("console", V(0, .9f, .45f), Out)], [new(V(-1.6f, 0, 0), V(1.6f, 1.4f, .65f)), new(V(-1.05f, 0, .95f), V(-.55f, .5f, 1.45f)), new(V(.55f, 0, .95f), V(1.05f, .5f, 1.45f))]);
         Many(3, () => Console(2.2f)); Holo(2.2f, 1.2f); Many(3, () => Console(1.6f)); Lockers(2); Many(2, Rack);
     }
 
@@ -408,13 +414,37 @@ public sealed class Furnisher(InteriorModel m, Rng rng, Vector3 glow)
         var w = room.Walls[3]; float dw = MathF.Min(room.Box.Size.X * .62f, 13); b.With(w.Frame, () => { float z = w.Length / 2; b.Block(Surf.Trim, V(3.3f, 0, z), 6.6f, .3f, dw + 1.2f, .1f); for (int i = 0; i < 6; i++) b.Block(i % 2 == 0 ? Surf.Hull : Surf.Dark, V(.55f + i * 1.05f, .3f, z), .98f, .16f, dw, .06f); foreach (float s in new[] { -1f, 1f }) b.Block(Surf.LightRed, V(6.8f, .1f, z + s * dw / 2), .16f, .16f, .3f, .04f); });
         room.KeepClear.Add(Box.Of(w.Point(w.Length / 2 - dw / 2, 0), w.Point(w.Length / 2 + dw / 2, 3, 4))); stands.Add(w.Point(w.Length / 2, 0, 1.4f)); m.Slots.Add(new(room.Id, "cargo_door", w.Point(w.Length / 2, 0, .5f), w.Normal));
         for (int i = 0; i < 2; i++) b.Block(Surf.Accent, V(i == 0 ? 1.6f : 7.2f, room.Floor + .002f, room.Box.Centre.Z), .14f, .004f, room.Box.Size.Z - 1);
-        OnFloor(2.0f, 2.3f, 3.6f, true, () =>
+        Loader();
+        Stacks((int)(room.Area / 60), 1.4f, 7.4f); Many(3, Crates); Many(2, Drums); Console(1.6f); Lockers(4); Suit(); Suit();
+    }
+
+    private void Loader() => OnFloor(2.0f, 2.3f, 3.6f, true, () =>
         {
             // Loader: cab, mast and forks
             b.Block(Surf.Accent, V(0, .35f, .5f), 1.7f, .75f, 2.2f, .15f); b.Block(Surf.Dark, V(0, .2f, .4f), 1.5f, .15f, 2.2f); foreach (float x in new[] { -.8f, .8f }) foreach (float z in new[] { -.3f, 1.2f }) b.Cylinder(Surf.Dark, V(x - .14f, .38f, z), V(x + .14f, .38f, z), .38f, 18);
             Legs(Surf.Dark, 1.4f, 1.3f, 2.2f, .08f, .3f); b.Block(Surf.Accent, V(0, 2.2f, .3f), 1.5f, .08f, 1.5f, .03f); b.At(V(0, .65f, 0), () => Chair(0, .55f)); foreach (float x in new[] { -.4f, .4f }) { b.Beam(Surf.Metal, V(x, .1f, -.85f), V(x, 2.25f, -.85f), .12f, .16f); b.Beam(Surf.Metal, V(x, .16f, -.9f), V(x, .13f, -1.78f), .16f, .06f); } b.Beam(Surf.Trim, V(-.55f, .5f, -.95f), V(.55f, .5f, -.95f), .06f, .6f);
         }, new Mark("vehicle", V(0, 0, 0), In));
-        Stacks((int)(room.Area / 60), 1.4f, 7.4f); Many(3, Crates); Many(2, Drums); Console(1.6f); Lockers(4); Suit(); Suit();
+
+    /// <summary>Two ranks of fighters, noses to the launch openings, with a service lane between them.</summary>
+    private void Hangar()
+    {
+        Catwalk(); var (lo, hi) = (room.Box.Min, room.Box.Max); float y = room.Floor;
+        if (m.Craft is { } craft)
+        {
+            var (a, e) = craft.Extent(); var s = e - a; int n = Math.Max(1, (int)((hi.Z - lo.Z - 8) / (s.X + 4)));
+            foreach (float side in new[] { -1f, 1f }) for (int i = 0; i < n; i++)
+            {
+                float z = lo.Z + 5 + (hi.Z - lo.Z - 8) * (i + .5f) / n, x = side > 0 ? hi.X - 3.2f - s.Z / 2 : lo.X + 3.2f + s.Z / 2; var fwd = V(side, 0, 0);
+                Try(Shapes.Frame(V(x, y, z), Vector3.Cross(Vector3.UnitY, fwd), Vector3.UnitY, fwd), V(s.X, s.Y + .5f, s.Z), true, false, () =>
+                {
+                    b.At(-(a + e) / 2 + V(0, s.Y / 2 + .5f, 0), () => b.Append(craft));
+                    foreach (float q in new[] { -.22f, .22f }) b.Block(Surf.Accent, V(0, 0, q * s.Z), s.X * .4f, .62f, .5f, .08f); // cradle
+                    foreach (float q in new[] { -1f, 1f }) b.Block(Surf.Accent, V(q * (s.X / 2 + .8f), .002f, 0), .14f, .004f, s.Z);
+                }, [new("fighter", V(s.X / 2 + .7f, 0, s.Z * .15f), -Vector3.UnitX)]);
+            }
+        }
+        room.KeepClear.Add(new(V(-1.6f, y, lo.Z), V(1.6f, y + 3, hi.Z)));
+        Many(2, Loader); Many(4, Workbench); Many(6, Crates); Many(5, Drums); Many(3, () => Console(1.8f)); Many(3, () => Lockers(4)); Many(6, Suit); Many(3, Machine);
     }
 
     private void EngineRoom()

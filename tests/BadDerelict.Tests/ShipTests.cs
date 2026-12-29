@@ -64,7 +64,8 @@ public class ShipTests
         var s = Family.Build(new(family, cls, 1));
         Assert.NotEmpty(s.Decks); Assert.NotEmpty(s.Openings);
         Assert.All(s.Decks, d => Assert.True(d.Headroom >= 2.5f && d.MaxWidth >= 2.4f));
-        Assert.All(s.Openings, o => { var d = s.Decks[o.Deck]; Assert.InRange(o.Position.Y, d.FloorY, d.FloorY + d.Headroom); });
+        Assert.Contains(s.Openings, o => o.Deck >= 0);
+        Assert.All(s.Openings.Where(o => o.Deck >= 0), o => { var d = s.Decks[o.Deck]; Assert.InRange(o.Position.Y, d.FloorY, d.FloorY + d.Headroom); });
     }
 
     [Fact]

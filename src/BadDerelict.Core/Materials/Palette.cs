@@ -38,6 +38,12 @@ public sealed class Palette
 
     public Material this[Surf s] { get => _m[s]; init => _m[s] = value; }
 
+    /// <summary>Repaints interior walls.</summary>
+    public Palette WithWalls(uint wall, uint lower, uint fabric)
+    {
+        _m[Surf.Wall] = _m[Surf.Wall] with { Color = Hex(wall) }; _m[Surf.WallDark] = _m[Surf.WallDark] with { Color = Hex(lower) }; _m[Surf.Fabric] = _m[Surf.Fabric] with { Color = Hex(fabric) }; return this;
+    }
+
     /// <summary>sRGB hex to linear.</summary>
     public static Vector3 Hex(uint rgb)
     {

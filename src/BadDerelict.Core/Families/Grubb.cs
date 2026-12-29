@@ -149,31 +149,31 @@ public sealed class Grubb : Family
         // Hammerhead
         float hz = front + 1.5f, hw = rng.Range(13.5f, 16f);
         var head = Hull.FromStations(
-            [hz, 4.5f, 4.2f, 7.5f, 3.4f, 8.5f, .5f, 7.5f, -3.2f, 4.5f, -4.2f],
-            [hz + 5, 7.5f, 5.0f, hw - 1.5f, 4.0f, hw, 1.0f, hw - 1f, -3.4f, 7f, -4.8f],
-            [hz + 12, 7.5f, 5.0f, hw - 1.5f, 3.8f, hw, .8f, hw - 1f, -3.4f, 7f, -4.8f],
-            [hz + 17, 6.5f, 2.2f, hw - 3f, 1.6f, hw - 1.6f, 0f, hw - 2.6f, -2.8f, 6f, -4.0f]);
-        ship.ReserveDecks(head, -3.0f, 5, hz, hz + 17);
+            [hz, 6, 5.1f, hw - 3.5f, 4.5f, hw - 2.5f, .8f, hw - 3, -3.3f, 6, -4.6f],
+            [hz + 5, 7.5f, 5.2f, hw - 1.5f, 4.6f, hw, 1.0f, hw - 1f, -3.4f, 7f, -4.8f],
+            [hz + 15, 7.5f, 5.1f, hw - 1.5f, 4.3f, hw, .8f, hw - 1f, -3.4f, 7f, -4.8f],
+            [hz + 20, 6.5f, 2.2f, hw - 3f, 1.6f, hw - 1.6f, 0f, hw - 2.6f, -2.8f, 6f, -4.0f]);
+        ship.ReserveDecks(head, -2.2f, 5, hz, hz + 20);
         DressAll(b, head, rng.Fork("head"), st, head.Z0, head.Z1, new() { [Hull.Bottom] = st with { Bay = 1.6f }, [1] = st with { Bay = 0, Vent = 0 }, [2] = st with { Bay = .1f } });
         head.Cap(b, false, Surf.Dark, Surf.Mech, (.08f, .3f), (.14f, -.5f));
         head.Cap(b, true, Surf.Hull, Surf.Mech, (.1f, .5f), (.2f, .5f), (.24f, -.8f));
-        b.At(V(0, -.6f, hz + 16.4f), () => b.With(Matrix4x4.CreateRotationX(MathF.PI / 2), () => Greebles.Patch(b, rng.Fork("nose"), 14, 2.6f, 1.2f)));
-        ship.WindowRows(head, rng.Fork("win"), .24f, hz, hz + 17, 1.5f, .8f, .8f);
+        b.At(V(0, -.6f, hz + 19.4f), () => b.With(Matrix4x4.CreateRotationX(MathF.PI / 2), () => Greebles.Patch(b, rng.Fork("nose"), 14, 2.6f, 1.2f)));
+        ship.WindowRows(head, rng.Fork("win"), .24f, hz, hz + 20, 1.5f, .8f, .8f);
         // Bumper teeth and working lights
-        for (int i = -2; i <= 2; i++) b.Beam(Surf.Accent, V(i * 4.2f, -2.9f, hz + 15.5f), V(i * 4.2f, -2.2f, hz + 19), 1.1f, 1.5f, .25f);
-        b.Both(() => { foreach (float x in new[] { 5.5f, 6.7f }) { b.Cylinder(Surf.Dark, V(x, 1.35f, hz + 16.5f), V(x, 1.3f, hz + 17.7f), .5f); b.Cylinder(Surf.LightWhite, V(x, 1.3f, hz + 17.7f), V(x, 1.3f, hz + 17.75f), .38f); } });
+        for (int i = -2; i <= 2; i++) b.Beam(Surf.Accent, V(i * 4.2f, -2.9f, hz + 18.5f), V(i * 4.2f, -2.2f, hz + 22), 1.1f, 1.5f, .25f);
+        b.Both(() => { foreach (float x in new[] { 5.5f, 6.7f }) { b.Cylinder(Surf.Dark, V(x, 1.35f, hz + 19.5f), V(x, 1.3f, hz + 20.7f), .5f); b.Cylinder(Surf.LightWhite, V(x, 1.3f, hz + 20.7f), V(x, 1.3f, hz + 20.75f), .38f); } });
 
         // Offset bridge
         float side = rng.Chance(.5f) ? 1 : -1, bx = side * 6.5f;
         b.At(V(bx, 0, 0), () =>
         {
-            var tower = Hull.FromStations([hz + 1.5f, 2.6f, 11.2f, 3.4f, 10.4f, 3.6f, 8.0f, 2.8f, 4.4f], [hz + 7.5f, 3.0f, 11.4f, 4.0f, 10.6f, 4.2f, 7.8f, 3.2f, 4.4f], [hz + 10.5f, 2.6f, 10.4f, 3.4f, 9.9f, 3.9f, 7.5f, 2.8f, 4.4f]);
+            var tower = Hull.FromStations([hz + 1.5f, 4.0f, 11.2f, 4.9f, 10.4f, 5.3f, 8.0f, 4.8f, 3.2f], [hz + 10.5f, 4.4f, 11.4f, 5.3f, 10.6f, 5.7f, 7.8f, 5.0f, 3.2f], [hz + 14, 4.0f, 10.7f, 4.9f, 10.2f, 5.4f, 7.5f, 4.8f, 3.2f]);
             DressAll(b, tower, rng.Fork("tower"), st with { Panel = 2.6f, PlateHeight = .1f, BayDepth = .35f }, tower.Z0, tower.Z1);
-            tower.Cap(b, false, Surf.Hull, Surf.Mech, (.12f, .2f), (.16f, -.3f)); tower.Cap(b, true, Surf.Hull, Surf.Hull, (.05f, .15f)); EndDetail(b, rng.Fork("towerback"), V(0, 7.8f, hz + 1.6f), 4.6f, 4.6f, .7f);
+            tower.Cap(b, false, Surf.Hull, Surf.Mech, (.12f, .2f), (.16f, -.3f)); tower.Cap(b, true, Surf.Hull, Surf.Hull, (.05f, .15f)); EndDetail(b, rng.Fork("towerback"), V(0, 7.8f, hz + 1.6f), 7.4f, 4.8f, .7f);
             // Wrap-round bridge glazing
-            for (int i = -2; i <= 2; i++) b.With(Shapes.Frame(V(i * 1.25f, 9.0f, hz + 10.62f), V(0, -1, 0), V(0, 0, 1), V(-1, 0, 0)), () => ShipParts.Window(b, 1.1f, 1.3f, .15f));
-            b.Both(() => { for (int i = 0; i < 4; i++) b.With(tower.FrameAt(1, .55f, hz + 8.6f - i * 1.7f, .05f), () => ShipParts.Window(b, 1.3f, 1.1f, .15f)); });
-            b.Block(Surf.Accent, V(0, 11.2f, hz + 5.5f), 4.6f, .5f, 5, .2f);
+            for (int i = -3; i <= 3; i++) b.With(Shapes.Frame(V(i * 1.25f, 9.0f, hz + 14.12f), V(0, -1, 0), V(0, 0, 1), V(-1, 0, 0)), () => ShipParts.Window(b, 1.1f, 1.3f, .15f));
+            b.Both(() => { for (int i = 0; i < 5; i++) b.With(tower.FrameAt(1, .55f, hz + 11.6f - i * 1.7f, .05f), () => { ShipParts.Window(b, 1.3f, 1.1f, .15f); ship.Openings.Add(new(-1, b.ToShip(Vector3.Zero), b.DirToShip(Vector3.UnitY), 1.3f, 1.1f)); }); });
+            b.Block(Surf.Accent, V(0, 11.2f, hz + 6.5f), 7, .5f, 7, .2f);
             b.At(V(-1.2f, 11.6f, hz + 3.4f), () => ShipParts.Mast(b, 7)); b.At(V(1.3f, 11.6f, hz + 6), () => ShipParts.Dish(b, 1.7f));
         });
         b.At(V(-bx, 4.9f, hz + 6.5f), () => { b.Block(Surf.Mech, Vector3.Zero, 7, .8f, 7, .2f); Greebles.Patch(b, rng.Fork("roof"), 7.5f, 8, 2.6f); });
@@ -211,6 +211,8 @@ public sealed class Grubb : Family
                 b.At(V(x, y, -1), () => ShipParts.Bell(b, r, r * 1.75f)); ship.Socket("engine", V(x, y, -1 - r * 1.75f), -Vector3.UnitZ, r);
             }
         });
+        paint.WithWalls(0xB3A27C, 0x4A4238, 0x6A3420);
+        ship.InteriorPlan = () => { var m = new Interiors.Planner(ship, new Rng(seed).Fork("plan"), [head, drive], .8f, .75f).Hammerhead(hz, bx, e0 + 4, e1 - 5.6f); m.LampColor = V(1, .8f, .55f); return m; };
         // Tall radiator sails, the ship's flag
         b.Both(() =>
         {
