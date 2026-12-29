@@ -1,0 +1,226 @@
+using System.Numerics;
+using BadDerelict.Core;
+using BadDerelict.Core.Geometry;
+using BadDerelict.Core.Materials;
+
+namespace BadDerelict.Render;
+
+/// <summary>Studio shows the design, Space shows the mood, Silhouette judges the shape, Facing flags inside-out faces red.</summary>
+public enum Look { Studio, Silhouette, Facing }
+
+/// <param name="Yaw">Degrees around the ship; 0 looks at the bow, 90 at the +X side.</param>
+/// <param name="Zoom">1 frames the whole ship.</param>
+public sealed record Shot(int Width, int Height, float Yaw = 38, float Pitch = 18, int Samples = 32, Look Look = Look.Studio, bool Ortho = false, float Zoom = 1, Vector3 Focus = default, float MetresAcross = 0);
+
+public sealed class Image(int w, int h)
+{
+    public int W { get; } = w; public int H { get; } = h;
+    public byte[] Rgb { get; } = new byte[w * h * 3];
+
+    public void Paste(Image o, int x, int y)
+    {
+        for (int j = 0; j < o.H && y + j < H; j++) Array.Copy(o.Rgb, j * o.W * 3, Rgb, ((y + j) * W + x) * 3, o.W * 3);
+    }
+    public byte[] ToPng() => Core.Export.Png.Encode(W, H, Rgb);
+}
+
+/// <summary>
+/// CPU path tracer. Not fast, but identical on every machine with no GPU or window, so tests,
+/// AIs and CI can look at ships too.
+/// </summary>
+public sealed class Renderer
+{
+    private struct Tri { public Vector3 N0, N1, N2, Ng, T; public Vector2 U0, U1, U2; public float Tint, Hand; public byte Mat; }
+
+    private readonly Bvh _bvh; private readonly Tri[] _tris;
+    private readonly Material[] _mats; private readonly TextureMaps?[] _tex;
+    private readonly Vector3 _lo, _hi;
+    private readonly Vector3[] _pos;
+
+    public Renderer(ShipModel ship, int texSize = 1024)
+    {
+        var pos = new List<Vector3>(); var tris = new List<Tri>();
+        var kinds = Enum.GetValues<Surf>();
+        _mats = kinds.Select(k => ship.Palette[k]).ToArray();
+        _tex = _mats.Select(m => m.Tex == TexSet.None ? null : Textures.Get(m.Tex, texSize)).ToArray();
+        foreach (var s in ship.SubMeshes)
+            for (int i = 0; i < s.Indices.Length; i += 3)
+            {
+                var (a, b, c) = (s.Vertices[s.Indices[i]], s.Vertices[s.Indices[i + 1]], s.Vertices[s.Indices[i + 2]]);
+                pos.Add(a.Position); pos.Add(b.Position); pos.Add(c.Position);
+                var e1 = b.Position - a.Position; var e2 = c.Position - a.Position; var d1 = b.Uv - a.Uv; var d2 = c.Uv - a.Uv;
+                float det = d1.X * d2.Y - d2.X * d1.Y;
+                var t = MathF.Abs(det) < 1e-12f ? Vector3.UnitZ : (e1 * d2.Y - e2 * d1.Y) / det;
+                tris.Add(new Tri { N0 = a.Normal, N1 = b.Normal, N2 = c.Normal, Ng = Vector3.Normalize(Vector3.Cross(e1, e2)), T = t, U0 = a.Uv, U1 = b.Uv, U2 = c.Uv, Tint = a.Tint, Hand = det < 0 ? 1 : -1, Mat = (byte)s.Surface });
+            }
+        _tris = tris.ToArray(); _bvh = new Bvh(_pos = pos.ToArray()); (_lo, _hi) = ship.Bounds();
+    }
+
+    public Image Render(Shot shot)
+    {
+        int w = shot.Width, h = shot.Height;
+        float yaw = shot.Yaw * MathF.PI / 180, pitch = shot.Pitch * MathF.PI / 180;
+        var toCam = new Vector3(MathF.Sin(yaw) * MathF.Cos(pitch), MathF.Sin(pitch), MathF.Cos(yaw) * MathF.Cos(pitch));
+        var fwd = -toCam; var up0 = MathF.Abs(toCam.Y) > .999f ? Vector3.UnitZ : Vector3.UnitY;
+        var right = Vector3.Normalize(Vector3.Cross(fwd, up0)); var up = Vector3.Cross(right, fwd);
+        const float fov = .42f; float tan = MathF.Tan(fov / 2), aspect = (float)w / h;
+        var c = (_lo + _hi) / 2;
+        // Fit by projecting actual vertices: bounding boxes leave diagonal ships tiny in frame.
+        float dist = 0, half;
+        (float a, float b) X = (float.MaxValue, float.MinValue), Y = X;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            float need = 0; X = Y = (float.MaxValue, float.MinValue);
+            foreach (var p in _pos)
+            {
+                var r = p - c; float x = Vector3.Dot(r, right), y = Vector3.Dot(r, up), z = Vector3.Dot(r, toCam);
+                need = MathF.Max(need, shot.Ortho ? MathF.Max(MathF.Abs(x) / aspect, MathF.Abs(y)) / tan : z + MathF.Max(MathF.Abs(x) / aspect, MathF.Abs(y)) / tan);
+                float k = shot.Ortho || pass == 0 ? 1 : 1 / (dist - z);
+                X = (MathF.Min(X.a, x * k), MathF.Max(X.b, x * k)); Y = (MathF.Min(Y.a, y * k), MathF.Max(Y.b, y * k));
+            }
+            dist = need;
+            if (pass < 2) { float s = shot.Ortho || pass == 0 ? 1 : dist; c += right * (X.a + X.b) / 2 * s + up * (Y.a + Y.b) / 2 * s; }
+        }
+        dist *= 1.08f / shot.Zoom; c += shot.Focus;
+        half = shot.MetresAcross > 0 ? shot.MetresAcross / 2 / aspect : dist * tan;
+        float eps = (_hi - _lo).Length() * 2e-5f;
+
+        // Key light follows the camera (upper left) so every ship is judged under the same light.
+        var sun = Vector3.Normalize(-right * .75f + up * .85f + toCam * .42f);
+        var rim = Vector3.Normalize(right * .8f + up * .25f - toCam * .75f);
+        var acc = new Vector3[w * h];
+        Parallel.For(0, h, y =>
+        {
+            for (int x = 0; x < w; x++)
+            {
+                uint seed = (uint)(y * w + x) * 747796405u + 2891336453u; var sum = Vector3.Zero;
+                for (int s = 0; s < shot.Samples; s++)
+                {
+                    float jx = (Frac(s * .7548777f + Hash(ref seed) * .15f)), jy = Frac(s * .5698403f + Hash(ref seed) * .15f);
+                    float px = (2 * (x + jx) / w - 1) * aspect, py = 1 - 2 * (y + jy) / h;
+                    Vector3 o, d;
+                    if (shot.Ortho) { o = c + toCam * (dist * 4 + 1000) + right * px * half + up * py * half; d = fwd; }
+                    else { o = c + toCam * dist; d = Vector3.Normalize(fwd + right * px * tan + up * py * tan); }
+                    var l = shot.Look switch
+                    {
+                        Look.Silhouette => Any(o, d) ? new(.012f) : new Vector3(.62f, .64f, .66f),
+                        Look.Facing => Facing(o, d),
+                        _ => Trace(o, d, ref seed, sun, rim, eps, py),
+                    };
+                    sum += Vector3.Min(l, new(12));
+                }
+                acc[y * w + x] = sum / shot.Samples;
+            }
+        });
+        if (shot.Look == Look.Studio) Bloom(acc, w, h);
+        var img = new Image(w, h);
+        for (int i = 0; i < acc.Length; i++)
+        {
+            var v = shot.Look == Look.Studio ? Aces(acc[i] * 1.15f) : acc[i];
+            for (int k = 0; k < 3; k++) img.Rgb[i * 3 + k] = (byte)Math.Clamp(MathF.Pow(MathF.Max(0, v[k]), 1 / 2.2f) * 255 + .5f, 0, 255);
+        }
+        return img;
+    }
+
+    private bool Any(Vector3 o, Vector3 d) { float t = float.MaxValue; return _bvh.Hit(o, d, ref t, out _, out _, true) >= 0; }
+
+    private Vector3 Facing(Vector3 o, Vector3 d)
+    {
+        float t = float.MaxValue; int i = _bvh.Hit(o, d, ref t, out _, out _);
+        if (i < 0) return new(.02f);
+        float k = Vector3.Dot(_tris[i].Ng, -d);
+        return k < 0 ? new(1, 0, 0) : new(.1f + .6f * k);
+    }
+
+    /// <summary>Share of first-hit rays from random outside directions that land on a back face.</summary>
+    public float BackfaceRatio(int rays = 40000)
+    {
+        uint s = 12345; int hits = 0, back = 0; var c = (_lo + _hi) / 2; float r = (_hi - _lo).Length();
+        for (int i = 0; i < rays; i++)
+        {
+            var dir = Sphere(ref s); var target = _lo + (_hi - _lo) * new Vector3(Hash(ref s), Hash(ref s), Hash(ref s));
+            var o = c + dir * r; var d = Vector3.Normalize(target - o); float t = float.MaxValue;
+            int h = _bvh.Hit(o, d, ref t, out _, out _); if (h < 0) continue;
+            hits++; if (Vector3.Dot(_tris[h].Ng, d) > 1e-3f) back++;
+        }
+        return hits == 0 ? 0 : (float)back / hits;
+    }
+
+    private static Vector3 Sky(Vector3 d)
+    {
+        // Two broad softboxes over a dim blue gradient: gives metal something to reflect.
+        float t = d.Y * .5f + .5f;
+        var c = Vector3.Lerp(new(.035f, .037f, .045f), new(.20f, .25f, .33f), t);
+        float a = MathF.Max(0, Vector3.Dot(d, Vector3.Normalize(new(.5f, .75f, .4f)))), b = MathF.Max(0, Vector3.Dot(d, Vector3.Normalize(new(-.8f, .1f, -.5f))));
+        return c + new Vector3(1.0f, .92f, .8f) * MathF.Pow(a, 14) * 1.2f + new Vector3(.35f, .55f, .9f) * MathF.Pow(b, 6) * .55f;
+    }
+
+    private Vector3 Trace(Vector3 o, Vector3 d, ref uint seed, Vector3 sun, Vector3 rim, float eps, float py)
+    {
+        var L = Vector3.Zero; var beta = Vector3.One;
+        for (int bounce = 0; bounce < 3; bounce++)
+        {
+            float t = float.MaxValue; int i = _bvh.Hit(o, d, ref t, out float u, out float v);
+            if (i < 0)
+            {
+                if (bounce == 0) { float g = Math.Clamp(py * .5f + .5f, 0, 1); return Vector3.Lerp(new(.085f, .095f, .115f), new(.022f, .027f, .037f), g); }
+                L += beta * Sky(d); break;
+            }
+            ref readonly var q = ref _tris[i]; var m = _mats[q.Mat]; float r = 1 - u - v;
+            L += beta * (bounce > 0 ? Vector3.Min(m.Emissive, new(3)) : m.Emissive);
+            var n = Vector3.Normalize(q.N0 * r + q.N1 * u + q.N2 * v); var ng = q.Ng;
+            if (Vector3.Dot(ng, d) > 0) { ng = -ng; n = -n; }
+            var baseCol = m.Color * q.Tint; float rough = m.Roughness, metal = m.Metallic;
+            if (_tex[q.Mat] is { } tx)
+            {
+                var uv = q.U0 * r + q.U1 * u + q.U2 * v;
+                int tsz = tx.Size, xi = Wrap((int)MathF.Floor(uv.X * tsz), tsz), yi = Wrap((int)MathF.Floor(uv.Y * tsz), tsz), k = yi * tsz + xi;
+                baseCol *= tx.Color[k]; rough = Math.Clamp(rough * tx.Orm[k].Y, .05f, 1); metal *= tx.Orm[k].Z;
+                var tn = tx.Normal[k]; var T = Vector3.Normalize(q.T - n * Vector3.Dot(n, q.T)); var B = Vector3.Cross(n, T) * q.Hand; // points towards -V, as glTF expects
+                n = Vector3.Normalize(T * tn.X + B * tn.Y + n * tn.Z);
+            }
+            if (Vector3.Dot(n, d) > -.02f) n = Vector3.Normalize(n - d * (Vector3.Dot(n, d) + .05f));
+            var p = o + d * t + ng * eps; var V = -d;
+            var f0 = Vector3.Lerp(new(.04f), baseCol, metal); var diff = baseCol * (1 - metal);
+            L += beta * Direct(p, n, ng, V, Vector3.Normalize(sun + Sphere(ref seed) * .035f), new Vector3(3.6f, 3.4f, 3.1f), f0, diff, rough);
+            L += beta * Direct(p, n, ng, V, Vector3.Normalize(rim + Sphere(ref seed) * .12f), new Vector3(1.1f, 1.5f, 2.2f), f0, diff, rough);
+
+            float nv = MathF.Max(.02f, Vector3.Dot(n, V)); var F = f0 + (Vector3.One - f0) * MathF.Pow(1 - nv, 5) * (1 - rough * .7f);
+            float ps = Math.Clamp((F.X + F.Y + F.Z) / 3 / MathF.Max(1e-4f, (F.X + F.Y + F.Z + diff.X + diff.Y + diff.Z) / 3), .1f, .9f);
+            if (Hash(ref seed) < ps)
+            {
+                float a = rough * rough; var hv = Vector3.Normalize(n + Sphere(ref seed) * a * MathF.Sqrt(Hash(ref seed)));
+                d = Vector3.Reflect(d, hv); beta *= F / ps;
+            }
+            else { d = Vector3.Normalize(n + Sphere(ref seed) * .999f); beta *= diff / (1 - ps); }
+            if (Vector3.Dot(d, ng) <= 0) break;
+            o = p;
+        }
+        return L;
+    }
+
+    private Vector3 Direct(Vector3 p, Vector3 n, Vector3 ng, Vector3 v, Vector3 l, Vector3 power, Vector3 f0, Vector3 diff, float rough)
+    {
+        float nl = Vector3.Dot(n, l); if (nl <= 0 || Vector3.Dot(ng, l) <= 0 || Any(p, l)) return Vector3.Zero;
+        var h = Vector3.Normalize(l + v); float a = MathF.Max(.004f, rough * rough), a2 = a * a, nh = MathF.Max(0, Vector3.Dot(n, h)), nv = MathF.Max(.02f, Vector3.Dot(n, v));
+        float dd = nh * nh * (a2 - 1) + 1, D = a2 / (MathF.PI * dd * dd), k = a / 2, G = 1 / ((nl * (1 - k) + k) * (nv * (1 - k) + k) * 4);
+        var F = f0 + (Vector3.One - f0) * MathF.Pow(1 - MathF.Max(0, Vector3.Dot(h, v)), 5);
+        return power * nl * (diff / MathF.PI + Vector3.Min(F * D * G, new(4)));
+    }
+
+    private static void Bloom(Vector3[] a, int w, int h)
+    {
+        float sigma = h * .011f; int r = (int)(sigma * 3); if (r < 1) return;
+        var k = Enumerable.Range(-r, 2 * r + 1).Select(i => MathF.Exp(-i * i / (2 * sigma * sigma))).ToArray(); float ks = k.Sum();
+        var x1 = new Vector3[a.Length]; var x2 = new Vector3[a.Length];
+        Parallel.For(0, h, y => { for (int x = 0; x < w; x++) { var s = Vector3.Zero; for (int i = -r; i <= r; i++) { int q = x + i; if (q >= 0 && q < w) s += Vector3.Max(Vector3.Zero, a[y * w + q] - new Vector3(1.4f)) * k[i + r]; } x1[y * w + x] = s / ks; } });
+        Parallel.For(0, h, y => { for (int x = 0; x < w; x++) { var s = Vector3.Zero; for (int i = -r; i <= r; i++) { int q = y + i; if (q >= 0 && q < h) s += x1[q * w + x] * k[i + r]; } x2[y * w + x] = s / ks; } });
+        for (int i = 0; i < a.Length; i++) a[i] += x2[i] * .55f;
+    }
+
+    private static Vector3 Aces(Vector3 x) => x * (x * 2.51f + new Vector3(.03f)) / (x * (x * 2.43f + new Vector3(.59f)) + new Vector3(.14f));
+    private static int Wrap(int i, int n) { i %= n; return i < 0 ? i + n : i; }
+    private static float Frac(float f) => f - MathF.Floor(f);
+    private static float Hash(ref uint s) { s = s * 747796405u + 2891336453u; uint w = ((s >> (int)((s >> 28) + 4)) ^ s) * 277803737u; return ((w >> 22) ^ w) * (1f / 4294967808f); }
+    private static Vector3 Sphere(ref uint s) { float z = 1 - 2 * Hash(ref s), a = MathF.Tau * Hash(ref s), r = MathF.Sqrt(MathF.Max(0, 1 - z * z)); return new(r * MathF.Cos(a), r * MathF.Sin(a), z); }
+}
