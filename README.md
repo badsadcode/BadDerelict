@@ -2,7 +2,7 @@
 
 Procedural spaceships for games, from *Bad Ideas Works*. Engine-agnostic, written in C# / .NET 10, no third-party runtime dependencies.
 
-![Fleet lineup](docs/lineup.jpg)
+![Halvorn monolith](docs/hero.jpg)
 
 **Status: hull study.** Exteriors only. Interiors, the editor, explore mode, stations and derelicts come next.
 
@@ -30,20 +30,37 @@ Windows are currently framed glowing panels at the eye height of a reserved deck
 
 ## The shipyards
 
+![Halvorn layouts](docs/halvorn.jpg)
+
+![The other three yards](docs/lineup.jpg)
+
 | Key | Yard | Character |
 |---|---|---|
 | `grubb` | Grubb & Daughters Haulage Yards | Working ships. Everything bolted on the outside. |
 | `kestrane` | Kestrane Arsenal | Predators. Knife edges, raked forward. |
 | `choir` | The Luminal Choir | Grown, not built. Some parts float. |
+| `halvorn` | Halvorn Deep Yards | Armour slabs over exposed machinery. Heavy, tired, enormous. |
 
-Each builds a `fighter`, `freighter` and `warship`. The seed varies proportions, detailing, equipment and fleet paint; the basic design of each class is fixed for now.
+Each builds a `fighter`, `freighter` and `warship`. The seed varies proportions, detailing, equipment and fleet paint; in the first three yards the basic design of each class is fixed.
+
+`halvorn` works differently: the seed also picks a layout, bridge type and drive type. Choose a layout yourself with `--design`:
+
+| Class | Designs |
+|---|---|
+| warship | `monolith`, `overbite`, `broadtail`, `sponson`, `ram` |
+| freighter | `bulk`, `lifter`, `carousel` |
+| fighter | `gunboat` |
+
+```bash
+dotnet run -c Release --project src/BadDerelict.Cli -- lineup --family halvorn --look space --seed 4
+```
 
 ## Where things live
 
 | Path | Purpose |
 |---|---|
 | `Core/Geometry` | Mesh builder, solids, sweeps, deterministic RNG |
-| `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays and vents |
+| `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays, vents and exposed guts |
 | `Core/Parts` | Engines, turrets, windows, machinery |
 | `Core/Families` | One file per shipyard; ship designs live here |
 | `Core/Materials` | Palettes and procedural textures |

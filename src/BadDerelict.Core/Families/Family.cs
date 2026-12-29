@@ -11,12 +11,23 @@ public abstract class Family
     public abstract string Name { get; }
     public abstract ShipModel Build(ShipClass cls, ulong seed);
 
-    public static readonly IReadOnlyList<Family> All = [new Grubb(), new Kestrane(), new Choir()];
+    /// <summary>Selectable layouts for a class. Empty when the yard has a single design.</summary>
+    public virtual IReadOnlyList<string> Designs(ShipClass cls) => [];
+    protected virtual ShipModel Build(ShipClass cls, ulong seed, string design) => Build(cls, seed);
+
+    public static readonly IReadOnlyList<Family> All = [new Grubb(), new Kestrane(), new Choir(), new Halvorn()];
 
     public static Family Find(string key) => All.FirstOrDefault(f => f.Key == key)
         ?? throw new ArgumentException($"Unknown family '{key}'. Available: {string.Join(", ", All.Select(f => f.Key))}");
 
-    public static ShipModel Build(ShipRecipe r) => Find(r.Family).Build(r.Class, r.Seed);
+    public static ShipModel Build(ShipRecipe r)
+    {
+        var f = Find(r.Family);
+        if (r.Design is not { } d) return f.Build(r.Class, r.Seed);
+        var known = f.Designs(r.Class);
+        return known.Contains(d) ? f.Build(r.Class, r.Seed, d)
+            : throw new ArgumentException($"Unknown design '{d}' for {f.Key} {r.Class.ToString().ToLowerInvariant()}. Available: {(known.Count > 0 ? string.Join(", ", known) : "none")}");
+    }
 
     protected static Vector3 V(float x, float y, float z) => new(x, y, z);
 

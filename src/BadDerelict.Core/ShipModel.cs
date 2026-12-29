@@ -11,13 +11,14 @@ public enum ShipClass { Fighter, Freighter, Warship }
 /// <summary>Named attachment point for the game: engines, guns, docking, lights. Direction points out of the ship.</summary>
 public sealed record Socket(string Kind, Vector3 Position, Vector3 Direction, float Size);
 
-/// <summary>A window seen from outside. Interiors will cut matching openings on the same deck.</summary>
+/// <summary>A window seen from outside. Interiors will cut matching openings on the same deck. Deck -1 means a spinning ring, whose curved floor is not a flat reserve.</summary>
 public sealed record Opening(int Deck, Vector3 Position, Vector3 Normal, float Width, float Height);
 
 /// <summary>Horizontal space reserved for an interior deck. FloorY is walkable height.</summary>
 public sealed record DeckReserve(int Index, float FloorY, float Headroom, float Z0, float Z1, float MaxWidth, float Area);
 
-public sealed record ShipRecipe(string Family, ShipClass Class, ulong Seed);
+/// <param name="Design">Layout key from <see cref="Families.Family.Designs"/>; null lets the seed choose.</param>
+public sealed record ShipRecipe(string Family, ShipClass Class, ulong Seed, string? Design = null);
 
 /// <summary>Everything known about one ship. Meshes are an output of this, not the source.</summary>
 public sealed class ShipModel(ShipRecipe recipe, string name, Palette palette, float texScale)

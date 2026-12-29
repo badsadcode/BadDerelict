@@ -6,7 +6,7 @@ namespace BadDerelict.Core.Parts;
 public static class Greebles
 {
     /// <summary>Fills a w×l patch (on y=0) with fitted machinery by recursive splitting, up to height h.</summary>
-    public static void Patch(MeshBuilder b, Rng rng, float w, float l, float h, float density = 1)
+    public static void Patch(MeshBuilder b, Rng rng, float w, float l, float h, float density = 1, int maxDepth = 5)
     {
         float tint = b.Tint;
         Split(0, 0, w, l, 0);
@@ -16,7 +16,7 @@ public static class Greebles
         void Split(float x, float z, float sw, float sl, int depth)
         {
             float big = MathF.Max(sw, sl), min = MathF.Min(w, l) * 0.16f;
-            if (depth < 5 && big > min * 2 && (depth < 2 || rng.Chance(0.62f)))
+            if (depth < maxDepth && big > min * 2 && (depth < 2 || rng.Chance(0.62f)))
             {
                 float f = rng.Range(0.3f, 0.7f);
                 if (sw > sl) { Split(x - sw / 2 * (1 - f), z, sw * f, sl, depth + 1); Split(x + sw / 2 * f, z, sw * (1 - f), sl, depth + 1); }

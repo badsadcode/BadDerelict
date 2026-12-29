@@ -5,8 +5,8 @@ using BadDerelict.Core.Materials;
 
 namespace BadDerelict.Render;
 
-/// <summary>Studio shows the design, Space shows the mood, Silhouette judges the shape, Facing flags inside-out faces red.</summary>
-public enum Look { Studio, Silhouette, Facing }
+/// <summary>Studio shows the design, Space shows the mood (planet, stars, hard light), Silhouette judges the shape, Facing flags inside-out faces red.</summary>
+public enum Look { Studio, Space, Silhouette, Facing }
 
 /// <param name="Yaw">Degrees around the ship; 0 looks at the bow, 90 at the +X side.</param>
 /// <param name="Zoom">1 frames the whole ship.</param>
@@ -88,6 +88,11 @@ public sealed class Renderer
         // Key light follows the camera (upper left) so every ship is judged under the same light.
         var sun = Vector3.Normalize(-right * .75f + up * .85f + toCam * .42f);
         var rim = Vector3.Normalize(right * .8f + up * .25f - toCam * .75f);
+        bool space = shot.Look == Look.Space;
+        if (space) sun = Vector3.Normalize(-right * .62f + up * .72f + toCam * .62f);
+        // Planet limb crosses the lower part of the frame whatever the camera angle.
+        var planet = Vector3.Normalize(fwd * MathF.Cos(PlanetSize + .10f) - Vector3.Normalize(up + right * .22f) * MathF.Sin(PlanetSize + .10f));
+        var env = new Env(space, planet, sun);
         var acc = new Vector3[w * h];
         Parallel.For(0, h, y =>
         {
@@ -105,18 +110,18 @@ public sealed class Renderer
                     {
                         Look.Silhouette => Any(o, d) ? new(.012f) : new Vector3(.62f, .64f, .66f),
                         Look.Facing => Facing(o, d),
-                        _ => Trace(o, d, ref seed, sun, rim, eps, py),
+                        _ => Trace(o, d, ref seed, sun, rim, eps, py, env),
                     };
                     sum += Vector3.Min(l, new(12));
                 }
                 acc[y * w + x] = sum / shot.Samples;
             }
         });
-        if (shot.Look == Look.Studio) Bloom(acc, w, h);
+        if (shot.Look is Look.Studio or Look.Space) Bloom(acc, w, h);
         var img = new Image(w, h);
         for (int i = 0; i < acc.Length; i++)
         {
-            var v = shot.Look == Look.Studio ? Aces(acc[i] * 1.15f) : acc[i];
+            var v = shot.Look is Look.Studio or Look.Space ? Aces(acc[i] * 1.15f) : acc[i];
             for (int k = 0; k < 3; k++) img.Rgb[i * 3 + k] = (byte)Math.Clamp(MathF.Pow(MathF.Max(0, v[k]), 1 / 2.2f) * 255 + .5f, 0, 255);
         }
         return img;
@@ -155,7 +160,51 @@ public sealed class Renderer
         return c + new Vector3(1.0f, .92f, .8f) * MathF.Pow(a, 14) * 1.2f + new Vector3(.35f, .55f, .9f) * MathF.Pow(b, 6) * .55f;
     }
 
-    private Vector3 Trace(Vector3 o, Vector3 d, ref uint seed, Vector3 sun, Vector3 rim, float eps, float py)
+    private readonly record struct Env(bool Space, Vector3 Planet, Vector3 Sun);
+    private const float PlanetSize = 1.05f; // angular radius in radians: a low orbit
+
+    /// <summary>What surfaces see in space: black, except blue bounce from the planet and a faint nebula.</summary>
+    private static Vector3 SpaceSky(Vector3 d, Env e)
+    {
+        float k = Math.Clamp((Vector3.Dot(d, e.Planet) - .2f) * 1.4f, 0, 1);
+        return new Vector3(.030f, .034f, .046f) + new Vector3(.20f, .30f, .44f) * k + new Vector3(.9f, .85f, .75f) * MathF.Pow(MathF.Max(0, Vector3.Dot(d, e.Sun)), 24);
+    }
+
+    private static Vector3 Backdrop(Vector3 d, Env e)
+    {
+        float ang = MathF.Acos(Math.Clamp(Vector3.Dot(d, e.Planet), -1, 1)), rimD = ang - PlanetSize;
+        var air = new Vector3(.16f, .42f, 1f) * (rimD > 0 ? MathF.Exp(-rimD * 38) : .42f * MathF.Exp(rimD * 9) + .10f) * .8f;
+        if (rimD > 0)
+        {
+            float neb = Fbm(d * 3.1f + new Vector3(7)), dust = MathF.Pow(MathF.Max(0, neb - .42f) * 2.6f, 2);
+            var c = new Vector3(.0035f, .0045f, .008f) + new Vector3(.03f, .05f, .10f) * dust;
+            var q = d * 420; var cell = new Vector3(MathF.Floor(q.X), MathF.Floor(q.Y), MathF.Floor(q.Z)); float h = Cell(cell);
+            if (h > .985f) { float r = (q - cell - new Vector3(.5f)).Length(); c += Vector3.One * MathF.Max(0, 1 - r * 3.4f) * (h - .985f) * 95; }
+            return c + air;
+        }
+        // Point on the unit sphere of the planet, for clouds that foreshorten towards the limb.
+        float R = MathF.Sin(PlanetSize), b = Vector3.Dot(d, e.Planet), t = b - MathF.Sqrt(MathF.Max(0, b * b - 1 + R * R));
+        var p = (d * t - e.Planet) / R;
+        float w = Fbm(p * 4), cl = Fbm(p * 13 + new Vector3(w * 2.4f)), land = Fbm(p * 5 + new Vector3(31));
+        var ground = Vector3.Lerp(new(.012f, .055f, .13f), new(.10f, .085f, .06f), Math.Clamp((land - .52f) * 9, 0, 1));
+        var col = Vector3.Lerp(ground, new(.62f, .66f, .72f), Math.Clamp((cl - .47f) * 4.2f, 0, .92f));
+        return col * (.12f + .75f * MathF.Max(0, Vector3.Dot(p, Vector3.Normalize(e.Sun - e.Planet * .35f)))) + air;
+    }
+
+    private static float Cell(Vector3 c) { uint s = (uint)(int)c.X * 73856093u ^ (uint)(int)c.Y * 19349663u ^ (uint)(int)c.Z * 83492791u; Hash(ref s); return Hash(ref s); }
+    private static float Fbm(Vector3 p)
+    {
+        float v = 0, a = .5f;
+        for (int o = 0; o < 6; o++, a *= .5f, p = p * 2.03f + new Vector3(1.7f, 9.2f, 3.1f))
+        {
+            var i = new Vector3(MathF.Floor(p.X), MathF.Floor(p.Y), MathF.Floor(p.Z)); var f = p - i; f = f * f * (new Vector3(3) - 2 * f);
+            float G(float x, float y, float z) => Cell(i + new Vector3(x, y, z));
+            v += a * float.Lerp(float.Lerp(float.Lerp(G(0, 0, 0), G(1, 0, 0), f.X), float.Lerp(G(0, 1, 0), G(1, 1, 0), f.X), f.Y), float.Lerp(float.Lerp(G(0, 0, 1), G(1, 0, 1), f.X), float.Lerp(G(0, 1, 1), G(1, 1, 1), f.X), f.Y), f.Z);
+        }
+        return v;
+    }
+
+    private Vector3 Trace(Vector3 o, Vector3 d, ref uint seed, Vector3 sun, Vector3 rim, float eps, float py, Env env)
     {
         var L = Vector3.Zero; var beta = Vector3.One;
         for (int bounce = 0; bounce < 3; bounce++)
@@ -163,8 +212,9 @@ public sealed class Renderer
             float t = float.MaxValue; int i = _bvh.Hit(o, d, ref t, out float u, out float v);
             if (i < 0)
             {
+                if (bounce == 0 && env.Space) return Backdrop(d, env);
                 if (bounce == 0) { float g = Math.Clamp(py * .5f + .5f, 0, 1); return Vector3.Lerp(new(.085f, .095f, .115f), new(.022f, .027f, .037f), g); }
-                L += beta * Sky(d); break;
+                L += beta * (env.Space ? SpaceSky(d, env) : Sky(d)); break;
             }
             ref readonly var q = ref _tris[i]; var m = _mats[q.Mat]; float r = 1 - u - v;
             L += beta * (bounce > 0 ? Vector3.Min(m.Emissive, new(3)) : m.Emissive);
@@ -182,8 +232,8 @@ public sealed class Renderer
             if (Vector3.Dot(n, d) > -.02f) n = Vector3.Normalize(n - d * (Vector3.Dot(n, d) + .05f));
             var p = o + d * t + ng * eps; var V = -d;
             var f0 = Vector3.Lerp(new(.04f), baseCol, metal); var diff = baseCol * (1 - metal);
-            L += beta * Direct(p, n, ng, V, Vector3.Normalize(sun + Sphere(ref seed) * .035f), new Vector3(3.6f, 3.4f, 3.1f), f0, diff, rough);
-            L += beta * Direct(p, n, ng, V, Vector3.Normalize(rim + Sphere(ref seed) * .12f), new Vector3(1.1f, 1.5f, 2.2f), f0, diff, rough);
+            L += beta * Direct(p, n, ng, V, Vector3.Normalize(sun + Sphere(ref seed) * .035f), env.Space ? new Vector3(5.4f, 5.0f, 4.5f) : new Vector3(3.6f, 3.4f, 3.1f), f0, diff, rough);
+            L += beta * Direct(p, n, ng, V, Vector3.Normalize(rim + Sphere(ref seed) * .12f), env.Space ? new Vector3(.45f, .8f, 1.35f) : new Vector3(1.1f, 1.5f, 2.2f), f0, diff, rough);
 
             float nv = MathF.Max(.02f, Vector3.Dot(n, V)); var F = f0 + (Vector3.One - f0) * MathF.Pow(1 - nv, 5) * (1 - rough * .7f);
             float ps = Math.Clamp((F.X + F.Y + F.Z) / 3 / MathF.Max(1e-4f, (F.X + F.Y + F.Z + diff.X + diff.Y + diff.Z) / 3), .1f, .9f);

@@ -17,6 +17,7 @@ public sealed record Style
     public float AltChance = 0.08f;
     /// <summary>Per-plate brightness variation.</summary>
     public float TintSpread = 0.07f;
+    public Surf Louvre = Surf.Metal;
 }
 
 public static class Dressing
@@ -60,7 +61,7 @@ public static class Dressing
         if ((r -= st.Flat) < 0) c.Fill(b, main);
         else if ((r -= st.Plate) < 0) Plate(b, c, st, main);
         else if ((r -= bay) < 0) MachineBay(b, rng, c, st.BayDepth, st.Main);
-        else if ((r -= vent) < 0) Vent(b, c, st.BayDepth * 0.6f, st.Main);
+        else if ((r -= vent) < 0) Vent(b, c, st.BayDepth * 0.6f, st.Main, st.Louvre);
         else Hatch(b, c, st);
     }
 
@@ -83,7 +84,66 @@ public static class Dressing
             b.With(floor.Frame(0.5f, (i + 0.5f) / parts), () => Greebles.Patch(b, rng, w * 0.94f, l / parts * 0.94f, depth * 0.95f, density));
     }
 
-    public static void Vent(MeshBuilder b, Cell c, float depth, Surf frame)
+    /// <summary>
+    /// Exposed innards: continuous machinery with long conduits and specks of light, no plating at all.
+    /// Meant to be half hidden behind armour, where the shadows do most of the work.
+    /// </summary>
+    public static void Guts(this Hull hull, MeshBuilder b, Rng rng, int band, float z0, float z1, float cell, float depth, float lights = .3f)
+    {
+        var area = hull.Area(band, z0, z1);
+        if (area.Length < .1f) return;
+        hull.Occupy(area);
+        int rows = Math.Clamp((int)MathF.Round(area.Width / cell), 1, 6);
+        foreach (var strip in area.SplitZ([.. hull.Breaks]))
+        {
+            int n = Math.Max(1, (int)MathF.Round(strip.Length / (cell * 1.35f)));
+            foreach (var col in strip.SplitZ([.. Enumerable.Range(1, n).Select(i => strip.Z0 + strip.Length * i / n)]))
+                foreach (var c in col.SplitS([.. Enumerable.Range(1, rows - 1).Select(i => (float)i / rows)]))
+                {
+                    b.Tint = rng.Range(.75f, 1.15f);
+                    float w = c.MinWidth, l = c.Length;
+                    if (w < cell * .2f) { c.Fill(b, Surf.Dark); continue; }
+                    if (rng.Chance(.24f))
+                    {
+                        // A leftover armour tile keeps the texture from turning into uniform noise.
+                        c.Step(b, Surf.Dark, w * .05f, 0).Step(b, Surf.Dark, depth * .2f, depth * rng.Range(.3f, .9f)).Fill(b, rng.Chance(.5f) ? Surf.Dark : Surf.Hull);
+                        continue;
+                    }
+                    c.Fill(b, Surf.Mech);
+                    b.With(c.Frame(.5f, .5f), () =>
+                    {
+                        Greebles.Patch(b, rng, w * .97f, l * .97f, depth * rng.Range(.7f, 1.5f), .55f, 3);
+                        if (!rng.Chance(lights)) return;
+                        int k = rng.Int(2, 6); float x = rng.Range(-.35f, .35f) * w, z = rng.Range(-.4f, 0) * l; b.Tint = 1;
+                        for (int i = 0; i < k; i++) b.Block(Surf.Window, new(x, depth * .9f, z + i * cell * .17f), cell * .045f, .12f, cell * .085f);
+                    });
+                }
+        }
+        b.Tint = 1;
+        for (int i = 0; i < rows + 1; i++)
+        {
+            float s = rng.Range(.06f, .94f), a = rng.Range(z0, z0 + (z1 - z0) * .5f), e = MathF.Min(z1, a + (z1 - z0) * rng.Range(.25f, .6f)), r = depth * rng.Range(.12f, .3f);
+            var zs = hull.BreaksIn(a, e).Prepend(a).Append(e);
+            b.Pipe(rng.Chance(.6f) ? Surf.Metal : Surf.Dark, zs.Select(z => area.Point(s, z, depth * 1.05f)).ToArray(), r, 6);
+        }
+    }
+
+    /// <summary>Paints an arbitrary quad given in (s, z) surface coordinates, for stripes and chevrons.</summary>
+    public static void Paint(this Hull hull, MeshBuilder b, Surf surf, int band, float lift, Vector2 p, Vector2 q, Vector2 r, Vector2 t)
+    {
+        // Slice along Z so long stripes follow the hull instead of cutting through it.
+        const int n = 6;
+        Vector3 P(Vector2 v) => hull.P(band, v.X, v.Y) + hull.Normal(band, v.X, v.Y) * lift;
+        for (int i = 0; i < n; i++)
+        {
+            float a = (float)i / n, c = (i + 1f) / n;
+            var quad = new[] { P(Vector2.Lerp(p, q, a)), P(Vector2.Lerp(p, q, c)), P(Vector2.Lerp(t, r, c)), P(Vector2.Lerp(t, r, a)) };
+            bool ok = Vector3.Dot(Vector3.Cross(quad[1] - quad[0], quad[2] - quad[0]), hull.Normal(band, p.X, p.Y)) > 0;
+            if (ok) b.Quad(surf, quad[0], quad[1], quad[2], quad[3]); else b.Quad(surf, quad[3], quad[2], quad[1], quad[0]);
+        }
+    }
+
+    public static void Vent(MeshBuilder b, Cell c, float depth, Surf frame, Surf louvre = Surf.Metal)
     {
         c.Hull.Occupy(c);
         var lip = c.Step(b, frame, depth * 0.4f, depth * 0.15f);
@@ -93,7 +153,7 @@ public static class Dressing
         int n = Math.Clamp((int)(l / (depth * 0.9f)), 2, 24);
         for (int i = 0; i < n; i++)
             b.With(floor.Frame(0.5f, (i + 0.5f) / n), () =>
-                b.With(Matrix4x4.CreateRotationX(0.6f), () => b.Block(Surf.Metal, new(0, 0, 0), w * 0.98f, depth * 0.95f, l / n * 0.18f)));
+                b.With(Matrix4x4.CreateRotationX(0.6f), () => b.Block(louvre, new(0, 0, 0), w * 0.98f, depth * 0.95f, l / n * 0.18f)));
     }
 
     private static void Hatch(MeshBuilder b, Cell c, Style st)
