@@ -425,14 +425,14 @@ public sealed class Furnisher(InteriorModel m, Rng rng, Vector3 glow)
             Legs(Surf.Dark, 1.4f, 1.3f, 2.2f, .08f, .3f); b.Block(Surf.Accent, V(0, 2.2f, .3f), 1.5f, .08f, 1.5f, .03f); b.At(V(0, .65f, 0), () => Chair(0, .55f)); foreach (float x in new[] { -.4f, .4f }) { b.Beam(Surf.Metal, V(x, .1f, -.85f), V(x, 2.25f, -.85f), .12f, .16f); b.Beam(Surf.Metal, V(x, .16f, -.9f), V(x, .13f, -1.78f), .16f, .06f); } b.Beam(Surf.Trim, V(-.55f, .5f, -.95f), V(.55f, .5f, -.95f), .06f, .6f);
         }, new Mark("vehicle", V(0, 0, 0), In));
 
-    /// <summary>Two ranks of fighters, noses to the launch openings, with a service lane between them.</summary>
+    /// <summary>Two ranks of fighters, noses to the launch openings, with a service lane between them. Narrow hangars get one rank and the lane beside it.</summary>
     private void Hangar()
     {
-        Catwalk(); var (lo, hi) = (room.Box.Min, room.Box.Max); float y = room.Floor;
+        Catwalk(); var (lo, hi) = (room.Box.Min, room.Box.Max); float y = room.Floor, lane = 0;
         if (m.Craft is { } craft)
         {
             var (a, e) = craft.Extent(); var s = e - a; int n = Math.Max(1, (int)((hi.Z - lo.Z - 8) / (s.X + 4)));
-            foreach (float side in new[] { -1f, 1f }) for (int i = 0; i < n; i++)
+            bool narrow = hi.X - lo.X < 2 * (s.Z + 3.2f) + 2; float open = MathF.Sign(m.Windows.First(w => w.IsField && w.Room == room.Id).Tunnel.Centre.X); if (narrow) lane = open > 0 ? hi.X - 3.2f - s.Z - 1.3f : lo.X + 3.2f + s.Z + 1.3f; foreach (float side in narrow ? [open] : new[] { -1f, 1f }) for (int i = 0; i < n; i++)
             {
                 float z = lo.Z + 5 + (hi.Z - lo.Z - 8) * (i + .5f) / n, x = side > 0 ? hi.X - 3.2f - s.Z / 2 : lo.X + 3.2f + s.Z / 2; var fwd = V(side, 0, 0);
                 Try(Shapes.Frame(V(x, y, z), Vector3.Cross(Vector3.UnitY, fwd), Vector3.UnitY, fwd), V(s.X, s.Y + .5f, s.Z), true, false, () =>
@@ -443,7 +443,7 @@ public sealed class Furnisher(InteriorModel m, Rng rng, Vector3 glow)
                 }, [new("fighter", V(s.X / 2 + .7f, 0, s.Z * .15f), -Vector3.UnitX)]);
             }
         }
-        room.KeepClear.Add(new(V(-1.6f, y, lo.Z), V(1.6f, y + 3, hi.Z)));
+        room.KeepClear.Add(new(V(lane - 1.1f, y, lo.Z), V(lane + 1.1f, y + 3, hi.Z))); foreach (float z in new[] { lo.Z + .1f, hi.Z - 1.9f }) room.KeepClear.Add(new(V(MathF.Min(lane, 0) - 1, y, z), V(MathF.Max(lane, 2) + 1, y + 3, z + 1.8f)));
         Many(2, Loader); Many(4, Workbench); Many(6, Crates); Many(5, Drums); Many(3, () => Console(1.8f)); Many(3, () => Lockers(4)); Many(6, Suit); Many(3, Machine);
     }
 

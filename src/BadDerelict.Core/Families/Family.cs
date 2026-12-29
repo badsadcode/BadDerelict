@@ -13,7 +13,12 @@ public abstract class Family
 
     /// <summary>Selectable layouts for a class. Empty when the yard has a single design.</summary>
     public virtual IReadOnlyList<string> Designs(ShipClass cls) => [];
-    protected virtual ShipModel Build(ShipClass cls, ulong seed, string design) => Build(cls, seed);
+    /// <summary>The layouts a seed may land on when none is asked for.</summary>
+    public virtual IReadOnlyList<string> SeedDesigns(ShipClass cls) => Designs(cls);
+    /// <summary>Whether a design is put together from parts by the seed, which also decides if it has room for an interior.</summary>
+    public virtual bool IsAssembled(string? design) => false;
+    /// <summary>Builds a recipe whose design, if any, is known to exist.</summary>
+    protected virtual ShipModel BuildDesign(ShipRecipe r) => r.Parts is null ? Build(r.Class, r.Seed) : throw new ArgumentException($"{Name} ships are not assembled from parts, so there is nothing to choose.");
 
     public static readonly IReadOnlyList<Family> All = [new Grubb(), new Kestrane(), new Choir(), new Halvorn()];
 
@@ -23,9 +28,9 @@ public abstract class Family
     public static ShipModel Build(ShipRecipe r)
     {
         var f = Find(r.Family);
-        if (r.Design is not { } d) return f.Build(r.Class, r.Seed);
+        if (r.Design is not { } d) return f.BuildDesign(r);
         var known = f.Designs(r.Class);
-        return known.Contains(d) ? f.Build(r.Class, r.Seed, d)
+        return known.Contains(d) ? f.BuildDesign(r)
             : throw new ArgumentException($"Unknown design '{d}' for {f.Key} {r.Class.ToString().ToLowerInvariant()}. Available: {(known.Count > 0 ? string.Join(", ", known) : "none")}");
     }
 

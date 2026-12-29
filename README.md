@@ -4,7 +4,7 @@ Procedural spaceships for games, from *Bad Ideas Works*. Engine-agnostic, writte
 
 ![Halvorn monolith](docs/hero.jpg)
 
-**Status: hulls, and four ships you can walk through.** The editor, explore mode, stations and derelicts come next.
+**Status: hulls, assembled warships, and interiors for some of them.** It is a command line tool for now. The editor, explore mode, stations and derelicts come next.
 
 ## Try it
 
@@ -39,6 +39,7 @@ Without an interior, windows are framed glowing panels. With one, many of them b
 | Overtime | `--family grubb --class freighter` | Small crew. Two decks in the head, a tower with captain and bridge, and a long tube through the truss to the reactor |
 | Overdue Inspection | `--family halvorn --design bulk` | Three crew decks over cargo halls ([rooms](docs/interior.jpg), [from outside](docs/look-in.jpg)) |
 | Bill of Lading | `--family halvorn --design lifter` | Crew in the nose, reactor in the stern, a cargo passage between them |
+| Assembled warships | `--family halvorn --class warship` | Hangar, engine room, two or three crew decks and a bridge, on hulls big enough to hold them: roughly one seed in four. `survey` lists which |
 | Weight of Evidence | `--family halvorn --class warship --design monolith` | Fighter hangar open to both flanks, three crew decks above it, a shaft up to the bridge. Only the middle of the ship is inhabited; the rest is painted windows |
 
 ```bash
@@ -75,9 +76,41 @@ A whole warship interior is heavy: about 1.3 million triangles and 100 MB, with 
 | `choir` | The Luminal Choir | Grown, not built. Some parts float. |
 | `halvorn` | Halvorn Deep Yards | Armour slabs over exposed machinery. Heavy, tired, enormous. |
 
-Each builds a `fighter`, `freighter` and `warship`. The seed varies proportions, detailing, equipment and fleet paint; in the first three yards the basic design of each class is fixed.
+Each builds a `fighter`, `freighter` and `warship`. Halvorn warships are assembled by the seed (below). Everywhere else the seed varies proportions, detailing, equipment and fleet paint on a fixed design, or picks between a few.
 
-`halvorn` works differently: the seed also picks a layout, bridge type and drive type. Choose a layout yourself with `--design`:
+### Assembled warships
+
+![Twelve seeds in a row](docs/fleet.jpg)
+
+![The same yard, 24 seeds, in black](docs/survey.jpg)
+
+The seed picks a frame, which arranges the big masses, and then a bow, stern, bridge position, flanks, belly and deck gear that fit that frame. Proportions vary on top. To keep a ship and change one thing, pin parts and leave the seed alone:
+
+```bash
+dotnet run -c Release --project src/BadDerelict.Cli -- render --family halvorn --class warship --seed 9 --design anvil --parts bow=maw,stern=bar --look space
+```
+
+A part that does not fit is refused, and the message lists the ones that do. Results name the parts a ship was built from.
+
+| Slot | Options, depending on the frame |
+|---|---|
+| frame (`--design`) | `longhull`, `stacked`, `bastion`, `outrigger`, `mallet`, `fork`, `catamaran`, `hammerhead`, `cleaver`, `anvil` |
+| `bow` | `blunt`, `wedge`, `spear`, `overhang`, `shovel`, `split`, `maw`, `hammer`, `dome` |
+| `stern` | `cluster`, `outriggers`, `nacelles`, `bar`, `blades` |
+| `bridge` | `aft`, `mid`, `fore`, `offset`, `twin`, `under` |
+| `flank` | `galleries`, `pods`, `wings`, `arch`, `radiators`, `fins`, `none` |
+| `belly` | `keel`, `blade`, `gondola`, `none` |
+| `deck` | `guns`, `spinal`, `runway`, `silos`, `tanks`, `none` |
+
+`survey` draws many seeds as black outlines and scores how alike they are. Use it after changing a frame: if two ships match in black, panelling will not save them. `survey --look space` draws them lit.
+
+```bash
+dotnet run -c Release --project src/BadDerelict.Cli -- survey --family halvorn --class warship --count 24 --seed 1
+```
+
+### Fixed Halvorn designs
+
+These are composed by hand, and the seed only changes details. The warships in this table appear only when asked for with `--design`:
 
 | Class | Designs |
 |---|---|
@@ -96,7 +129,7 @@ dotnet run -c Release --project src/BadDerelict.Cli -- lineup --family halvorn -
 | `Core/Geometry` | Mesh builder, solids, sweeps, deterministic RNG |
 | `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays, vents and exposed guts |
 | `Core/Parts` | Engines, turrets, windows, machinery |
-| `Core/Families` | One file per shipyard; ship designs live here |
+| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined |
 | `Core/Interiors` | `Planner` is the vocabulary for placing rooms, `Layouts` has one method per kind of ship, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot |
 | `Core/Materials` | Palettes and procedural textures |
 | `Core/Export` | glTF, JSON, PNG |

@@ -24,7 +24,7 @@ public class InteriorTests
 
     private static ShipModel Other(string what, ulong seed)
     {
-        var s = Family.Build(what switch { "hauler" => new("grubb", ShipClass.Freighter, seed), "lifter" => new("halvorn", ShipClass.Freighter, seed, "lifter"), "bulk" => new("halvorn", ShipClass.Freighter, seed, "bulk"), _ => new ShipRecipe("halvorn", ShipClass.Warship, seed, "monolith") });
+        var s = Family.Build(what switch { "hauler" => new("grubb", ShipClass.Freighter, seed), "lifter" => new("halvorn", ShipClass.Freighter, seed, "lifter"), "bulk" => new("halvorn", ShipClass.Freighter, seed, "bulk"), "assembled" => new("halvorn", ShipClass.Warship, seed), _ => new ShipRecipe("halvorn", ShipClass.Warship, seed, "monolith") });
         s.BuildInterior(); return s;
     }
 
@@ -40,7 +40,7 @@ public class InteriorTests
     }
 
     /// <summary>Looking outward from behind any wall there must be hull. A room that pokes through its armour leaves a hole here.</summary>
-    [Theory] [CombinatorialShips(2, 4, 5, 6, 7, 8)] [InlineData("bulk", 1ul)] [InlineData("bulk", 2ul)]
+    [Theory] [CombinatorialShips(2, 4, 5, 6, 7, 8)] [InlineData("bulk", 1ul)] [InlineData("bulk", 2ul)] [InlineData("assembled", 36ul)] [InlineData("assembled", 48ul)] [InlineData("assembled", 73ul)] [InlineData("assembled", 77ul)] [InlineData("assembled", 100ul)]
     public void NoRoomPokesThroughTheHull(string what, ulong seed)
     {
         var s = Other(what, seed); var m = s.Interior!; var rd = new Renderer(s, 16); var bad = new List<string>();
@@ -119,7 +119,7 @@ public class InteriorTests
     }
 
     [Fact]
-    public void ShipsWithoutInteriorsSaySo() => Assert.Contains("no interior yet", Assert.Throws<ArgumentException>(() => Family.Build(new("grubb", ShipClass.Fighter, 1)).BuildInterior()).Message);
+    public void ShipsWithoutInteriorsSaySo() => Assert.Contains("no interior", Assert.Throws<ArgumentException>(() => Family.Build(new("grubb", ShipClass.Fighter, 1)).BuildInterior()).Message);
 }
 
 /// <summary>Every new layout at each of the given seeds.</summary>

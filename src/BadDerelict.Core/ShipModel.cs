@@ -18,7 +18,17 @@ public sealed record Opening(int Deck, Vector3 Position, Vector3 Normal, float W
 public sealed record DeckReserve(int Index, float FloorY, float Headroom, float Z0, float Z1, float MaxWidth, float Area);
 
 /// <param name="Design">Layout key from <see cref="Families.Family.Designs"/>; null lets the seed choose.</param>
-public sealed record ShipRecipe(string Family, ShipClass Class, ulong Seed, string? Design = null);
+/// <param name="Parts">Pinned parts for assembled designs, as "bow=split,stern=bar". Everything not named is still up to the seed.</param>
+public sealed record ShipRecipe(string Family, ShipClass Class, ulong Seed, string? Design = null, string? Parts = null)
+{
+    public static Dictionary<string, string> ParseParts(string? parts)
+    {
+        var d = new Dictionary<string, string>();
+        foreach (var p in (parts ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (p.Split('=') is not [var slot, var pick] || !d.TryAdd(slot, pick)) throw new ArgumentException($"Cannot read part '{p}'. Write them as bow=split,stern=bar");
+        return d;
+    }
+}
 
 /// <summary>Everything known about one ship. Meshes are an output of this, not the source.</summary>
 public sealed class ShipModel(ShipRecipe recipe, string name, Palette palette, float texScale)
@@ -30,6 +40,8 @@ public sealed class ShipModel(ShipRecipe recipe, string name, Palette palette, f
     public List<Socket> Sockets { get; } = [];
     public List<Opening> Openings { get; } = [];
     public List<DeckReserve> Decks { get; } = [];
+    /// <summary>What an assembled ship was built from: slot to option. Empty for fixed designs.</summary>
+    public Dictionary<string, string> Parts { get; } = [];
 
     /// <summary>Metres per texture tile. Bigger ships use bigger plates.</summary>
     public float TexScale { get; } = texScale;
@@ -44,7 +56,7 @@ public sealed class ShipModel(ShipRecipe recipe, string name, Palette palette, f
     public Interiors.InteriorModel BuildInterior()
     {
         if (Interior != null) return Interior;
-        if (InteriorPlan is null) throw new ArgumentException($"{Name} has no interior yet. Run 'badderelict list' to see which designs do.");
+        if (InteriorPlan is null) throw new ArgumentException($"{Name} has no interior. Run 'badderelict list' to see which designs do; for assembled warships it depends on the seed, and 'badderelict survey' shows which.");
         if (_built != null) throw new InvalidOperationException("BuildInterior must be called before the exterior mesh is used.");
         var plan = InteriorPlan(); new Interiors.RoomBuilder(this, plan, new Rng(Recipe.Seed).Fork("interior")).Build();
         return Interior = plan;

@@ -18,14 +18,18 @@ BadDerelict - procedural spaceship generator
   badderelict rooms    --family F --class C     lists rooms with ids, kinds and positions
   badderelict tour     --family F --class C     one view of every kind of room, or --room a,b,c
   badderelict plan     --family F --class C     writes deck plans as SVG
+  badderelict survey   --family F --class C     --count 24 seeds as black outlines (side, top), how alike they
+                                                are and which have rooms; --look space draws them lit instead
   badderelict check                             geometry sanity for one ship, or all without --family
 
 Common options
   --seed N          default 1; same seed, same ship
   --design KEY      pick a layout ('list' shows them); otherwise the seed chooses
+  --parts LIST      pin parts of assembled ships, e.g. bow=split,stern=bar; the seed picks the rest
   --out PATH        output directory (generate, lineup) or file (render); default out/
   --tex N           texture size, default 1024
-  --interior        build rooms too (generate, render, check); 'list' shows which designs have them
+  --interior        build rooms too (generate, render, check); 'list' shows which designs have them.
+                    '--interior auto' adds rooms only where the ship has space for them
 Render options
   --look studio|space|silhouette|facing     facing paints inside-out faces red
   --yaw 38 --pitch 18 --zoom 1 --width 1600 --height 900 --samples 48 --ortho
@@ -41,13 +45,14 @@ try
     var o = new Options(args[1..]);
     object result = args[0] switch
     {
-        "list" => new { families = Family.All.Select(f => new { key = f.Key, name = f.Name, designs = Enum.GetValues<ShipClass>().ToDictionary(c => c.ToString().ToLowerInvariant(), f.Designs), interiors = WithInterior(f) }), classes = Enum.GetNames<ShipClass>().Select(c => c.ToLowerInvariant()) },
+        "list" => new { families = Family.All.Select(f => new { key = f.Key, name = f.Name, designs = Enum.GetValues<ShipClass>().ToDictionary(c => c.ToString().ToLowerInvariant(), f.Designs), interiors = WithInterior(f), interiorDependsOnSeed = Enum.GetValues<ShipClass>().SelectMany(f.Designs).Where(f.IsAssembled) }), classes = Enum.GetNames<ShipClass>().Select(c => c.ToLowerInvariant()) },
         "generate" => Generate(o),
         "render" => RenderOne(o),
         "lineup" => Lineup(o),
         "rooms" => Rooms(o),
         "plan" => Plan(o),
         "tour" => Tour(o),
+        "survey" => SurveySeeds(o),
         "check" => Check(o),
         _ => throw new ArgumentException($"Unknown command '{args[0]}'. Run 'badderelict help'."),
     };
@@ -59,8 +64,8 @@ catch (Exception e) when (e is ArgumentException or FormatException or IOExcepti
 
 static ShipModel Ship(Options o, bool interior = false)
 {
-    var s = Family.Build(new(o.Text("family") ?? throw new ArgumentException("--family is required"), o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design")));
-    if (o.Flag("interior") | interior) s.BuildInterior();
+    var s = Family.Build(new(o.Text("family") ?? throw new ArgumentException("--family is required"), o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"), o.Text("parts")));
+    if (interior || o.Flag("interior") || o.Text("interior") is "auto" && s.SupportsInterior) s.BuildInterior();
     return s;
 }
 
@@ -117,7 +122,7 @@ static string Slug(ShipModel s) => $"{s.Recipe.Family}-{s.Recipe.Class.ToString(
 
 /// Asks the ships themselves, so this can never disagree with what 'generate --interior' accepts.
 static List<string> WithInterior(Family f) =>
-    [.. from c in Enum.GetValues<ShipClass>() from d in f.Designs(c).DefaultIfEmpty() where Family.Build(new(f.Key, c, 1, d)).SupportsInterior select $"{c.ToString().ToLowerInvariant()} {d}".Trim()];
+    [.. from c in Enum.GetValues<ShipClass>() from d in f.Designs(c).DefaultIfEmpty() where !f.IsAssembled(d) && Family.Build(new(f.Key, c, 1, d)).SupportsInterior select $"{c.ToString().ToLowerInvariant()} {d}".Trim()];
 
 static object Generate(Options o)
 {
@@ -126,7 +131,7 @@ static object Generate(Options o)
     string glb = Path.Combine(dir, Slug(s) + ".glb"), json = Path.Combine(dir, Slug(s) + ".json");
     File.WriteAllBytes(glb, GlbExporter.Write(s, tex)); File.WriteAllText(json, GlbExporter.Sidecar(s));
     var (lo, hi) = s.Bounds();
-    return new { name = s.Name, glb, json, triangles = s.Mesh.TriangleCount, length = MathF.Round(hi.Z - lo.Z, 1), decks = s.Decks.Count, windows = s.Openings.Count, sockets = s.Sockets.Count, rooms = s.Interior?.Rooms.Count ?? 0, interiorTriangles = s.Interior?.Rooms.Sum(r => r.Mesh.TriangleCount) ?? 0, windowsYouCanSeeThrough = s.Interior?.Windows.Count ?? 0 };
+    return new { name = s.Name, design = s.Recipe.Design, parts = s.Parts, glb, json, triangles = s.Mesh.TriangleCount, length = MathF.Round(hi.Z - lo.Z, 1), decks = s.Decks.Count, windows = s.Openings.Count, sockets = s.Sockets.Count, rooms = s.Interior?.Rooms.Count ?? 0, interiorTriangles = s.Interior?.Rooms.Sum(r => r.Mesh.TriangleCount) ?? 0, windowsYouCanSeeThrough = s.Interior?.Windows.Count ?? 0 };
 }
 
 static object RenderOne(Options o)
@@ -140,7 +145,7 @@ static object RenderOne(Options o)
     var sw = Stopwatch.StartNew(); var img = rd.Render(shot);
     if (Path.GetDirectoryName(file) is { Length: > 0 } d) Directory.CreateDirectory(d);
     File.WriteAllBytes(file, img.ToPng());
-    return new { name = s.Name, file, triangles = s.Mesh.TriangleCount, seconds = MathF.Round((float)sw.Elapsed.TotalSeconds, 1) };
+    return new { name = s.Name, design = s.Recipe.Design, parts = s.Parts, file, triangles = s.Mesh.TriangleCount, seconds = MathF.Round((float)sw.Elapsed.TotalSeconds, 1) };
 }
 
 static object Lineup(Options o)
@@ -168,9 +173,22 @@ static object Lineup(Options o)
     return new { lineup = a, silhouettes = b, ships };
 }
 
+/// Many seeds of one class, in black. If two look the same here, they are the same ship in different paint.
+static object SurveySeeds(Options o)
+{
+    string family = o.Text("family") ?? throw new ArgumentException("--family is required"); var cls = o.Enum("class", ShipClass.Warship); ulong first = o.Seed(); int count = Math.Clamp(o.Int("count", 24), 2, 200), cols = o.Int("cols", 4); string? design = o.Text("design"), parts = o.Text("parts");
+    var all = Enumerable.Range(0, count).AsParallel().AsOrdered().Select(i => Survey.Trace(Family.Build(new(family, cls, first + (ulong)i, design, parts)))).ToList();
+    bool lit = o.Has("look"); var look = o.Enum("look", Look.Silhouette); int w = lit ? o.Int("width", 640) : Survey.W, h = lit ? o.Int("height", 380) : Survey.SideH + Survey.TopH, samples = o.Int("samples", 6), tex = o.Int("tex", 256); float yaw = o.Float("yaw", 38), pitch = o.Float("pitch", 18); var sheet = new Image(cols * w, (count + cols - 1) / cols * h);
+    for (int i = 0; i < count; i++) { if (lit) { sheet.Paste(new Renderer(all[i].Ship, tex).Render(new(w, h, yaw, pitch, samples, look)), i % cols * w, i / cols * h); continue; } sheet.Paste(all[i].Side, i % cols * w, i / cols * h); sheet.Paste(all[i].Top, i % cols * w, i / cols * h + Survey.SideH); }
+    string file = o.Text("out") ?? Path.Combine("out", $"survey-{family}-{cls.ToString().ToLowerInvariant()}-{first}.png"); if (Path.GetDirectoryName(file) is { Length: > 0 } d) Directory.CreateDirectory(d);
+    File.WriteAllBytes(file, sheet.ToPng());
+    var pairs = (from i in Enumerable.Range(0, count) from j in Enumerable.Range(0, i) select (a: first + (ulong)j, b: first + (ulong)i, like: Survey.Likeness(all[i], all[j]))).OrderByDescending(p => p.like).ToList();
+    return new { file, averageLikeness = MathF.Round(pairs.Average(p => p.like), 3), lookAlikes = pairs.Count(p => p.like > .85f), pairs = pairs.Count, closest = pairs.Take(5).Select(p => new { seeds = new[] { p.a, p.b }, likeness = MathF.Round(p.like, 3) }), ships = all.Select(q => new { seed = q.Ship.Recipe.Seed, design = q.Ship.Recipe.Design, parts = q.Ship.Parts, interior = q.Ship.SupportsInterior, triangles = q.Ship.Mesh.TriangleCount }) };
+}
+
 static object Check(Options o)
 {
-    var recipes = o.Has("family") ? [new ShipRecipe(o.Text("family")!, o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"))]
+    var recipes = o.Has("family") ? [new ShipRecipe(o.Text("family")!, o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"), o.Text("parts"))]
         : Family.All.SelectMany(f => Enum.GetValues<ShipClass>().SelectMany(c => f.Designs(c) is { Count: > 0 } d ? d.Select(k => new ShipRecipe(f.Key, c, o.Seed(), k)) : [new ShipRecipe(f.Key, c, o.Seed())])).ToList();
     bool inside = o.Flag("interior");
     var rows = recipes.Select(r =>

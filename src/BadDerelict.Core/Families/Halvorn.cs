@@ -11,19 +11,28 @@ namespace BadDerelict.Core.Families;
 /// and dense machinery shows in the gaps. Unlike the other yards, ships are assembled: a layout
 /// places the big masses, then prow, citadel and drive are chosen independently.
 /// </summary>
-public sealed class Halvorn : Family
+public sealed partial class Halvorn : Family
 {
     public override string Key => "halvorn";
     public override string Name => "Halvorn Deep Yards";
 
-    private static readonly string[] Warships = ["monolith", "overbite", "broadtail", "sponson", "ram"], Freighters = ["bulk", "lifter", "carousel"], Fighters = ["gunboat"];
+    /// <summary>Hand-composed ships that exist by name only: the seed varies their details but never picks them.</summary>
+    private static readonly string[] Classics = ["monolith", "overbite", "broadtail", "sponson", "ram"];
+    private static string[] Warships => [.. Frames.Keys, .. Classics];
+    private static readonly string[] Freighters = ["bulk", "lifter", "carousel"], Fighters = ["gunboat"];
     public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Warship => Warships, ShipClass.Freighter => Freighters, _ => Fighters };
 
-    public override ShipModel Build(ShipClass cls, ulong seed) => Build(cls, seed, new Rng(seed).Fork(Key + cls + "design").Pick([.. Designs(cls)]));
+    public override bool IsAssembled(string? design) => design != null && Frames.ContainsKey(design);
+    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c == ShipClass.Warship ? [.. Frames.Keys] : Designs(c);
 
-    protected override ShipModel Build(ShipClass cls, ulong seed, string design)
+    public override ShipModel Build(ShipClass cls, ulong seed) => BuildDesign(new(Key, cls, seed));
+
+    protected override ShipModel BuildDesign(ShipRecipe recipe)
     {
-        var y = new Yard(new(Key, cls, seed, design), new Rng(seed).Fork(Key + design), Paint(new Rng(seed).Fork(Key + "paint")));
+        var (cls, seed) = (recipe.Class, recipe.Seed); string design = recipe.Design ?? new Rng(seed).Fork(Key + cls + "design").Pick([.. SeedDesigns(cls)]);
+        if (recipe.Parts != null && !IsAssembled(design)) throw new ArgumentException($"'{design}' is not assembled from parts. These are: {string.Join(", ", Frames.Keys)}");
+        var y = new Yard(recipe with { Design = design }, new Rng(seed).Fork(Key + design), Paint(new Rng(seed).Fork(Key + "paint")));
+        if (IsAssembled(design)) return y.Assemble(design);
         return design switch { "monolith" => y.Monolith(), "overbite" => y.Overbite(), "broadtail" => y.Broadtail(), "sponson" => y.Sponson(), "bulk" => y.Bulk(), "lifter" => y.Lifter(), "ram" => y.Ram(), "carousel" => y.Carousel(), _ => y.Gunboat() };
     }
 
@@ -39,7 +48,7 @@ public sealed class Halvorn : Family
     }
 
     /// <summary>One ship under construction: shared parts bin plus the layouts that arrange it.</summary>
-    private sealed class Yard(ShipRecipe recipe, Rng rng, Palette paint)
+    private sealed partial class Yard(ShipRecipe recipe, Rng rng, Palette paint)
     {
         private ShipModel ship = null!; private MeshBuilder b = null!;
 

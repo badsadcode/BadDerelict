@@ -118,6 +118,30 @@ public sealed partial class Planner
         return Finish(bridge);
     }
 
+    private static (float eng0, float eng1, float hang0, float hang1) Halls(float z0, float z1, float s) { float h = s + Strip + Gap; return (MathF.Max(z0 + 5, s - Gap - 30), s - Gap, h, MathF.Min(z1 - 5, h + 54)); }
+
+    private const float DoorH = 5.6f;
+    private static (float z, float width) Launch(float hang0, float hang1) => ((hang0 + hang1) / 2 + 3, MathF.Min(34, hang1 - hang0 - 12));
+
+    /// <summary>
+    /// The roomiest <see cref="Warship"/> layout these hulls can hold: the top crew deck on a grid of deck heights, how many crew decks, how tall a hangar, and the band of space its launch openings need outside.
+    /// Null when they are too small, and then the ship should not offer an interior.
+    /// </summary>
+    public (float roof, int decks, int hall, Box launch)? FitWarship(float z0, float z1, float s, float grid, float highest)
+    {
+        var (eng0, eng1, hang0, hang1) = Halls(z0, z1, s); if (eng1 - eng0 < 16 || hang1 - hang0 < 32) return null;
+        foreach (var (decks, hall) in new[] { (3, 4), (3, 3), (2, 4), (2, 3) })
+            for (float y = grid + Pitch * MathF.Floor((highest - grid) / Pitch); y > highest - 5 * Pitch; y -= Pitch)
+            {
+                float low = y - (decks - 1 + hall) * Pitch, tall = hall * Pitch - .6f;
+                if (Enumerable.Range(0, decks).All(i => Half(y - i * Pitch, y - i * Pitch + Head, s - 14, hang1) > corrOut + 2.8f) && Half(low, low + tall, hang0, hang1) > 13 && Half(low, low + tall, eng0, eng1) > 9.5f)
+                {
+                    var (dz, dw) = Launch(hang0, hang1); return (y, decks, hall, new(new(-99, low, dz - dw / 2), new(99, low + DoorH + .3f, dz + dw / 2)));
+                }
+            }
+        return null;
+    }
+
     /// <summary>
     /// The inhabited heart of a warship: a fighter hangar open to both flanks, three crew decks over it and
     /// a command tower rising into the citadel. The rest of the ship is guns, engines and armour.
@@ -131,22 +155,25 @@ public sealed partial class Planner
     /// <param name="foot">Height where the citadel stands on the slab.</param>
     /// <param name="face">Outside of the citadel, where the viewport ends.</param>
     /// <param name="roof">Highest floor that still fits under the slab's roof.</param>
-    public InteriorModel Warship(float z0, float z1, float s, float belt, float front, float right, float face, float foot, float roof)
+    /// <param name="decks">Crew decks under the citadel, two or three.</param>
+    /// <param name="hall">Height of hangar and engine room, in deck pitches: three or four.</param>
+    /// <param name="doors">Launch openings: 0 for both flanks, or the sign of the only side with free space outside.</param>
+    public InteriorModel Warship(float z0, float z1, float s, float belt, float front, float right, float face, float foot, float roof, int decks = 3, int hall = 4, int doors = 0)
     {
         float top = belt - 1.5f, deck = top; while (deck > roof) deck -= Pitch;
-        float[] crew = [deck - 2 * Pitch, deck - Pitch, deck]; float low = crew[0] - 4 * Pitch, mezz = low + 2 * Pitch; const float tall = 4 * Pitch - .6f;
-        float hang0 = s + Strip + Gap, hang1 = MathF.Min(z1 - 5, hang0 + 54), eng1 = s - Gap, eng0 = MathF.Max(z0 + 5, eng1 - 30);
+        var crew = Enumerable.Range(0, decks).Select(i => deck - (decks - 1 - i) * Pitch).ToArray(); float low = crew[0] - hall * Pitch, mezz = low + 2 * Pitch, tall = hall * Pitch - .6f;
+        var (eng0, eng1, hang0, hang1) = Halls(z0, z1, s);
         float wH = MathF.Min(Half(low, low + tall, hang0, hang1), 27), wE = MathF.Min(Half(low, low + tall, eng0, eng1), 15);
         var hangar = Add("hangar", -wH, wH, low, tall, hang0, hang1); var engine = Add("engine room", -wE, wE, low, tall, eng0, eng1);
-        var main = Shafts(s, low, top); var crewOnly = Shafts(hang1 - Strip - 6, crew[0], crew[2]);
+        var main = Shafts(s, low, top); var crewOnly = Shafts(hang1 - Strip - 6, crew[0], crew[^1]);
         var lob = Add("lobby", -4, 9, low, Head, s, s + Strip); ShaftDoors(main, lob, low, false); Connect(engine, lob, new(2, low, s - Gap / 2), Z, 1.8f); Connect(lob, hangar, new(2, low, hang0 - Gap / 2), Z, 1.8f);
         var gal = Add("lobby", -4, 4, mezz, Head, s, s + Strip); ShaftDoors(main, gal, mezz, false); Connect(engine, gal, new(1, mezz, s - Gap / 2), Z); Connect(gal, hangar, new(1, mezz, hang0 - Gap / 2), Z);
-        float dz = (hang0 + hang1) / 2 + 3; foreach (float side in new[] { -1f, 1f }) LaunchDoor(hangar, side, dz, MathF.Min(34, hang1 - hang0 - 12), 5.6f);
+        var (dz, dw) = Launch(hang0, hang1); foreach (float side in new[] { -1f, 1f }) if (doors * side >= 0) LaunchDoor(hangar, side, dz, dw, DoorH);
 
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < decks; i++)
         {
             float y = crew[i]; var (a, e) = Fit(y, MathF.Max(z0 + 4, s - rng.Range(20, 34)), z1 - 4); float w = Half(y, y + Head, a, e);
-            CrewDeck("deck" + i, new[] { Role.Barracks, Role.Living, Role.Officers }[i], y, a, e, [main, crewOnly], null, Math.Clamp(w - 8.6f - CorrW - 2 * Gap, NarrowX, 12.5f));
+            CrewDeck("deck" + i, new[] { Role.Barracks, Role.Living, Role.Officers }[i + 3 - decks], y, a, e, [main, crewOnly], null, Math.Clamp(w - 8.6f - CorrW - 2 * Gap, NarrowX, 12.5f));
         }
         // Command tower: one room beside the shaft on every level between the top deck and the bridge
         string[] tower = ["war room", "server room", "briefing", "armoury", "storage", "storage"]; int n = 0;
@@ -154,7 +181,7 @@ public sealed partial class Planner
         {
             // Levels below the citadel's foot are still inside the slab, which narrows towards its ridge
             float w = y + Head < foot ? Half(y, y + Head, s, s + Strip) : y < foot ? Half(y, foot - lid, s, s + Strip) : 99; if (w < -1) continue;
-            var q = Add(tower[n++], -4, MathF.Min(right, w), y, Head, s, s + Strip); ShaftDoors(main, q, y, false);
+            var q = Add(tower[Math.Min(n++, tower.Length - 1)], -4, MathF.Min(right, w), y, Head, s, s + Strip); ShaftDoors(main, q, y, false);
         }
         var bridge = Add("bridge", -4, right, top, Head, s, front); ShaftDoors(main, bridge, top, false); Viewport(bridge, face + .5f, (right + 4) / 2 - .7f);
         return Finish(bridge);

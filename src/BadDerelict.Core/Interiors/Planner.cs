@@ -173,7 +173,7 @@ public sealed partial class Planner(ShipModel ship, Rng rng, IReadOnlyList<Hull>
             foreach (var r in m.Rooms)
             {
                 if (r.IsPassage || r.Height > 3 || o.Position.Y - hh < r.Floor + .5f || o.Position.Y + hh > r.Floor + Head - .2f || o.Position.Z - hw < r.Box.Min.Z + .15f || o.Position.Z + hw > r.Box.Max.Z - .15f) continue;
-                var wall = side > 0 ? r.Walls[1] : r.Walls[0]; float wx = wall.Origin.X, d = (o.Position.X - wx) * side; if (d < .3f || d > 5.2f) continue;
+                var wall = side > 0 ? r.Walls[1] : r.Walls[0]; float wx = wall.Origin.X, d = (o.Position.X - wx) * side; if (d < .3f || d > 7.5f) continue;
                 float u = wall.UOf(o.Position); if (!wall.Free(u - hw, u + hw, .12f)) continue;
                 // Hung cargo and pipes hide some windows; a hole with a view of a bracket is worse than no hole.
                 if (new[] { -.5f, 0, .5f }.Count(a => ship.Mesh.IsClear(o.Position + new Vector3(side * 1.9f, 0, a * hw), Vector3.Normalize(new(side, 0, a)), 60)) < 2) break;
@@ -196,9 +196,9 @@ public sealed partial class Planner(ShipModel ship, Rng rng, IReadOnlyList<Hull>
     private void LaunchDoor(Room hall, float side, float z, float width, float height)
     {
         var w = hall.Walls[side > 0 ? 1 : 0]; float x = w.Origin.X, y0 = hall.Floor + .15f, y1 = y0 + height, near = 99, far = 0;
-        for (int i = 0; i <= 6; i++) { float hw = hulls.Max(h => z > h.Z0 && z < h.Z1 ? h.HalfWidthAt(z, float.Lerp(y0, y1, i / 6f)) : 0); near = MathF.Min(near, hw); far = MathF.Max(far, hw); }
+        for (int i = 0; i <= 6; i++) foreach (float q in new[] { z - width / 2, z, z + width / 2 }) { float hw = hulls.Max(h => q > h.Z0 && q < h.Z1 ? h.HalfWidthAt(q, float.Lerp(y0, y1, i / 6f)) : 0); near = MathF.Min(near, hw); far = MathF.Max(far, hw); }
         float u = w.UOf(new(x, y0, z)); w.Holes.Add(new(u - width / 2, u + width / 2, .15f, .15f + height, true));
         ship.Openings.Add(new(-1, new(side * near, (y0 + y1) / 2, z), Vector3.UnitX * side, width, height));
-        m.Windows.Add(new(ship.Openings.Count - 1, hall.Id, Box.Of(new(x, y0, z - width / 2), new(side * near, y1, z + width / 2)), far - near + .6f, true));
+        m.Windows.Add(new(ship.Openings.Count - 1, hall.Id, Box.Of(new(x, y0, z - width / 2), new(side * near, y1, z + width / 2)), far - near + 7, true)); // also clears skirts and fittings that hang across the opening
     }
 }

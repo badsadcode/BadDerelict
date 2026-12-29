@@ -79,8 +79,8 @@ public class ShipTests
     public void SeedsReachEveryDesign()
     {
         foreach (var f in Family.All) foreach (var c in Enum.GetValues<ShipClass>())
-            if (f.Designs(c) is { Count: > 1 } all)
-                Assert.Equal(all.Order(), Enumerable.Range(1, 25).Select(i => f.Build(c, (ulong)i).Recipe.Design!).Distinct().Order());
+            if (f.SeedDesigns(c) is { Count: > 1 } all)
+                Assert.Equal(all.Order(), Enumerable.Range(1, all.Count * 6).AsParallel().Select(i => f.Build(c, (ulong)i).Recipe.Design!).Distinct().Order());
     }
 
     [Fact]
