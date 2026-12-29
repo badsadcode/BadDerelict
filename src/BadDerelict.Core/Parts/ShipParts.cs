@@ -147,7 +147,8 @@ public static class ShipParts
     /// <summary>Standard corrugated container, centred, long side along Z.</summary>
     public static void Container(MeshBuilder b, Surf s, float w, float h, float l)
     {
-        b.Beam(Surf.Dark, new(0, 0, -l / 2), new(0, 0, l / 2), w * .95f, h * .95f, .03f);
+        float back = w * .03f; // keeps the core's end faces off the corner posts
+        b.Beam(Surf.Dark, new(0, 0, -l / 2 + back), new(0, 0, l / 2 - back), w * .95f, h * .95f, .03f);
         int n = Math.Max(4, (int)(l / (w * .22f)));
         for (int i = 0; i < n; i++)
         {

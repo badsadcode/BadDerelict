@@ -50,14 +50,14 @@ public sealed class Halvorn : Family
         private static void DressBand(MeshBuilder b, Hull h, Rng r, Style st, int band) => h.Dress(b, r, st, band, h.Z0, h.Z1);
 
         /// <summary>An armour slab. Bands in <paramref name="open"/> are left as raw machinery.</summary>
-        private Hull Slab(string id, Style st, float[][] stations, int[]? open = null, float crewLow = 1, float crewHigh = 0, float windows = .5f)
+        private Hull Slab(string id, Style st, float[][] stations, int[]? open = null, float crewLow = 1, float crewHigh = 0, float windows = .5f, float winW = 1.3f, float winH = .6f)
         {
             var h = Hull.FromStations(stations); var r = rng.Fork(id); open ??= [];
             if (crewHigh > crewLow)
             {
                 int first = ship.Decks.Count; ship.ReserveDecks(h, crewLow, crewHigh, h.Z0 + 3, h.Z1 - 3, 1.5f);
                 DressAll(b, h, r, st, h.Z0, h.Z1, open.ToDictionary(k => k, _ => (Style?)null));
-                ship.WindowRows(h, r.Fork("w"), .7f, h.Z0 + 4, h.Z1 - 4, 1.3f, .6f, windows, d => d >= first, 2.9f);
+                ship.WindowRows(h, r.Fork("w"), .7f, h.Z0 + 4, h.Z1 - 4, winW, winH, windows, d => d >= first, winW * 2.2f);
             }
             else DressAll(b, h, r, st, h.Z0, h.Z1, open.ToDictionary(k => k, _ => (Style?)null));
             foreach (int k in open) { ulong s = r.NextU64(); void Side() => h.Guts(b, new Rng(s), k, h.Z0, h.Z1, 9, 2.0f); if (k < 0) Side(); else b.Both(Side); }
@@ -446,8 +446,9 @@ public sealed class Halvorn : Family
         {
             Start("Overdue Inspection", 17); var st = Armour with { Panel = 13, PlateHeight = .32f, Gap = .13f, BayDepth = 1.1f, Bay = .3f };
             float bow = rng.Range(82, 100), deep = rng.Range(20, 26);
-            Core("core", 7, 1.6f, [[-95, 10, 14, 13, 10, 13.5f, -8, 9, -14], [-50, 11, 16, 14, 11, 15, -11, 10, -17], [10, 11, 18, 15, 12, 16, -14, 11, -deep], [bow - 22, 11, 20, 15, 13, 16, -10, 11, -16], [bow - 8, 9, 20, 12, 13, 12.5f, -6, 9, -9]], .6f);
-            var roof = Slab("roof", st, [[-98, 6, 16, 13, 13, 16, 8, 13, 7], [-30, 7, 21, 15, 17, 18, 10, 15, 8.5f], [bow - 50, 7, 27, 15, 22, 18.5f, 12, 15, 10.5f], [bow - 22, 8, 28, 17, 22, 20, 16, 16, 15], [bow + 9, 7, 22, 16, 20, 18, 17.5f, 15, 16.5f]], null, 10, 25, .6f);
+            var core = Core("core", 7, 1.6f, [[-95, 10, 14, 13, 10, 13.5f, -8, 9, -14], [-50, 11, 16, 14, 11, 15, -11, 10, -17], [10, 11, 18, 15, 12, 16, -14, 11, -deep], [bow - 22, 11, 20, 15, 13, 16, -10, 11, -16], [bow - 8, 9, 20, 12, 13, 12.5f, -6, 9, -9]], .6f);
+            var roof = Slab("roof", st, [[-98, 6, 16, 13, 13, 16, 8, 13, 7], [-30, 7, 21, 15, 17, 18, 10, 15, 8.5f], [bow - 50, 7, 27, 15, 22, 18.5f, 12, 15, 10.5f], [bow - 22, 8, 28, 17, 22, 20, 16, 16, 14], [bow + 9, 7, 23.5f, 16, 21.5f, 18.5f, 17.5f, 15, 14.8f]], null, 10, 25, .75f, 1.7f, 1.05f);
+            ship.InteriorPlan = () => new Interiors.Planner(ship, new Rng(recipe.Seed).Fork("plan"), [core, roof]).Freighter(bow, .4f, [10, 13.2f, 16.4f]);
             Fringe(roof, 1, -90, bow - 54, 2.6f);
             // Tall lit slot in the prow, between roof and chin
             b.At(V(0, 0, bow - 8), () => { b.Both(() => b.Blade(Surf.Hull, Vector3.UnitX, (V(9, 17, 8), V(9, 17, -14), 3), (V(9, -8, 5), V(9, -8, -14), 3))); b.Block(Surf.Dark, V(0, -8, 0), 14, 24, 3); for (int i = -4; i <= 4; i++) b.Beam(i % 2 == 0 ? Surf.GlowSoft : Surf.Dark, V(i * 1.3f, 4, 1.4f), V(i * 1.3f, 4, 2.2f), .55f, 20, 0); ship.Socket("cargo_door", V(0, 4, 3), Vector3.UnitZ, 10); });
@@ -486,7 +487,7 @@ public sealed class Halvorn : Family
                 });
             }
             for (int i = 0; i < 4; i++) { float z = -34 + i * 9 + rng.Range(-2, 2); float l = rng.Range(12, 20); b.Beam(Surf.Metal, V(i % 2 * 8 - 4, -deep, z), V(i % 2 * 8 - 4, -deep - l, z), 1, 1.6f); b.Beam(Surf.Dark, V(i % 2 * 8 - 4, -deep - l * .7f, z), V(i % 2 * 8 - 4, -deep - l * .7f - 1.4f, z), 2, 2.6f); }
-            Command(rng.Pick(Citadel.Terraces, Citadel.Drum), rng.Pick(-1, 1) * 3, 27.5f, bow - 42, 6.5f); Aerials(roof, -80, bow - 60, 7, 9); Whiskers(bow + 4, 19, 12, 1.5f, 5, 12);
+            Command(rng.Pick(Citadel.Terraces, Citadel.Drum), rng.Pick(-1, 1) * 3, 27.5f, bow - 42, 6.5f); Aerials(roof, -80, bow - 60, 7, 9); Whiskers(bow + 1, -11.5f, 9, 1.2f, 6, 12);
             Stern(-96, 0, 14, 12, Drive.Bells); Number(roof, bow - 34, 18.6f, 2.6f); ship.NavLights(V(18.6f, 17, bow + 4), .9f);
             return ship;
         }

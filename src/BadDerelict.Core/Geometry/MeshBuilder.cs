@@ -6,6 +6,8 @@ namespace BadDerelict.Core.Geometry;
 public enum Surf
 {
     Hull, Accent, Dark, Metal, Mech, Glass, Window, Glow, GlowSoft, LightRed, LightGreen, LightWhite, Decal,
+    // Interior roles. Clear is see-through glass; everything else is opaque.
+    Wall, WallDark, Floor, Trim, Lamp, Screen, Fabric, Plant, Clear, GlowGrow, LightCase,
 }
 
 public struct Vertex
@@ -93,6 +95,64 @@ public sealed class MeshBuilder
         foreach (var p in ring) c += p;
         c /= ring.Count;
         for (int i = 0; i < ring.Count; i++) Tri3(surf, c, ring[i], ring[(i + 1) % ring.Count]);
+    }
+
+    /// <summary>
+    /// Removes everything inside the given ship-space boxes, slicing triangles that straddle a face.
+    /// This is how window holes and rooms are cut out of the hull. Cut edges are left open.
+    /// </summary>
+    public void Subtract(IReadOnlyList<Interiors.Box> boxes)
+    {
+        foreach (var box in boxes)
+        {
+            var add = new List<Tri>(); int keep = 0;
+            for (int i = 0; i < _tris.Count; i++)
+            {
+                var t = _tris[i]; var lo = Vector3.Min(t.A, Vector3.Min(t.B, t.C)); var hi = Vector3.Max(t.A, Vector3.Max(t.B, t.C));
+                if (!box.Overlaps(new(lo - new Vector3(1e-4f), hi + new Vector3(1e-4f)))) { _tris[keep++] = t; continue; }
+                var poly = new List<Vector3> { t.A, t.B, t.C };
+                // Peel off the part outside each face in turn; what survives all six is inside and dropped.
+                for (int f = 0; f < 6 && poly.Count > 2; f++)
+                {
+                    int ax = f / 2; bool max = f % 2 == 1; float plane = max ? box.Max[ax] : box.Min[ax]; float D(Vector3 p) => max ? p[ax] - plane : plane - p[ax];
+                    Emit(Clip(poly, D, true)); poly = Clip(poly, D, false);
+                }
+                void Emit(List<Vector3> p)
+                {
+                    for (int k = 1; k + 1 < p.Count; k++)
+                    {
+                        var n = Vector3.Cross(p[k] - p[0], p[k + 1] - p[0]); if (n.Length() < 1e-6f) continue;
+                        add.Add(t with { A = p[0], B = p[k], C = p[k + 1] });
+                    }
+                }
+            }
+            _tris.RemoveRange(keep, _tris.Count - keep); _tris.AddRange(add);
+        }
+        static List<Vector3> Clip(List<Vector3> p, Func<Vector3, float> d, bool positive)
+        {
+            var o = new List<Vector3>(); float s = positive ? 1 : -1;
+            for (int i = 0; i < p.Count; i++)
+            {
+                var (a, b) = (p[i], p[(i + 1) % p.Count]); float da = d(a) * s, db = d(b) * s;
+                if (da >= 0) o.Add(a); if (da > 0 && db < 0 || da < 0 && db > 0) o.Add(Vector3.Lerp(a, b, da / (da - db)));
+            }
+            return o;
+        }
+    }
+
+    /// <summary>Drops every triangle of one surface that lies completely inside the box.</summary>
+    public void Remove(Surf surf, Interiors.Box box) => _tris.RemoveAll(t => t.Surface == surf && box.Contains(t.A) && box.Contains(t.B) && box.Contains(t.C));
+
+    /// <summary>True when a ray in ship space meets nothing up to the given distance. Brute force: for a handful of checks while building.</summary>
+    public bool IsClear(Vector3 o, Vector3 d, float max)
+    {
+        foreach (var t in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_tris))
+        {
+            var e1 = t.B - t.A; var e2 = t.C - t.A; var p = Vector3.Cross(d, e2); float det = Vector3.Dot(e1, p); if (MathF.Abs(det) < 1e-9f) continue;
+            var s = o - t.A; float u = Vector3.Dot(s, p) / det; if (u < 0 || u > 1) continue; var q = Vector3.Cross(s, e1); float v = Vector3.Dot(d, q) / det; if (v < 0 || u + v > 1) continue;
+            float h = Vector3.Dot(e2, q) / det; if (h > 0 && h < max) return false;
+        }
+        return true;
     }
 
     /// <summary>Resolves normals and UVs. <paramref name="texScale"/> is metres per texture tile.</summary>

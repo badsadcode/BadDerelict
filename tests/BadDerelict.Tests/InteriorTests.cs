@@ -1,0 +1,84 @@
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using BadDerelict.Core;
+using BadDerelict.Core.Export;
+using BadDerelict.Core.Families;
+using BadDerelict.Core.Interiors;
+using BadDerelict.Render;
+
+namespace BadDerelict.Tests;
+
+public class InteriorTests
+{
+    private static ShipModel Ship(ulong seed) { var s = Family.Build(new("halvorn", ShipClass.Freighter, seed, "bulk")); s.BuildInterior(); return s; }
+
+    [Theory] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(6)] [InlineData(7)] [InlineData(8)]
+    public void EveryRoomCanBeWalkedTo(ulong seed)
+    {
+        var s = Ship(seed); var r = new Walker(s.Interior!).Report();
+        Assert.True(r.Ok, JsonSerializer.Serialize(r));
+        Assert.DoesNotContain(s.Interior!.Rooms, q => q.Kind == "?");
+        foreach (var kind in new[] { "bridge", "engine room", "cargo hold", "loading bay", "mess hall", "med bay", "captain", "stairs", "lift" }) Assert.Contains(s.Interior!.Rooms, q => q.Kind == kind);
+    }
+
+    [Theory] [InlineData(1)] [InlineData(4)] [InlineData(7)]
+    public void RoomsDoNotOverlapAndStayInsideTheHull(ulong seed)
+    {
+        var s = Ship(seed); var rooms = s.Interior!.Rooms; var (lo, hi) = s.Bounds();
+        for (int i = 0; i < rooms.Count; i++) { Assert.True(new Box(lo, hi).Contains(rooms[i].Box.Min) && new Box(lo, hi).Contains(rooms[i].Box.Max)); for (int j = 0; j < i; j++) Assert.False(rooms[i].Box.Overlaps(rooms[j].Box, .01f), $"{rooms[i].Kind} {i} and {rooms[j].Kind} {j}"); }
+        Assert.True(new Renderer(s, 16).BackfaceRatio(15000) < .01f);
+    }
+
+    [Fact]
+    public void WindowsAreRealHolesYouCanSeeSpaceThrough()
+    {
+        var s = Ship(1); var m = s.Interior!; Assert.True(m.Windows.Count >= 15); var rd = new Renderer(s, 16); int open = 0;
+        foreach (var w in m.Windows)
+        {
+            // From just inside the pane, straight out: nothing may be in the way for most of them.
+            var o = s.Openings[w.Opening]; var n = Vector3.Normalize(o.Normal with { Y = 0 }); var c = w.Tunnel.Centre;
+            if (rd.Clearance(c, n) >= 60) open++;
+            Assert.True(rd.Clearance(c, -n) > MathF.Abs(Vector3.Dot(w.Tunnel.Size, n)) / 2, "window tunnel does not reach its room");
+        }
+        Assert.True(open >= m.Windows.Count * .9f, $"{open} of {m.Windows.Count} windows have a clear view");
+    }
+
+    // The walker is only worth something if it notices broken ships.
+    [Fact]
+    public void WalkerNoticesABlockedDoor()
+    {
+        var m = Ship(1).Interior!; var room = m.Rooms.First(r => r.Kind == "med bay");
+        foreach (var d in m.Doors.Where(d => d.A == room.Id || d.B == room.Id)) m.Solids.Add(new(d.Position - new Vector3(1, 0, 1), d.Position + new Vector3(1, 2.2f, 1)));
+        var r = new Walker(m).Report(); Assert.False(r.Ok); Assert.Contains($"med bay {room.Id}", r.Unreachable);
+    }
+
+    [Fact]
+    public void WalkerNoticesMissingStairs()
+    {
+        var m = Ship(1).Interior!; var shafts = m.Rooms.Where(r => r.Kind == "stairs").ToList();
+        m.Solids.RemoveAll(s => shafts.Any(r => r.Box.Grow(-.05f).Overlaps(s)));
+        var r = new Walker(m).Report(); Assert.False(r.Ok); Assert.Empty(r.Unreachable); Assert.NotEmpty(r.StairsOnlyUnreachable); // lifts still work
+    }
+
+    [Fact]
+    public void WalkerNoticesAHoleInAWall()
+    {
+        var m = Ship(1).Interior!; var room = m.Rooms.First(r => r.Kind == "bridge"); var c = room.Box.Centre;
+        m.Solids.RemoveAll(s => s.Max.X > room.Box.Max.X && s.Size.X < .3f && MathF.Abs(s.Centre.Z - c.Z) < 9 && s.Min.Y >= room.Floor - .01f && s.Max.Y < room.Box.Max.Y + .1f);
+        m.Solids.Add(new(new(room.Box.Max.X, room.Floor - .2f, room.Box.Min.Z), new(room.Box.Max.X + 3, room.Floor, room.Box.Max.Z)));
+        Assert.True(new Walker(m).Report().Leaks > 0);
+    }
+
+    [Fact]
+    public void ExportCarriesRoomsLightsAndSlots()
+    {
+        var s = Ship(2); var g = GlbExporter.Write(s, 16); Assert.Equal(g, GlbExporter.Write(Ship(2), 16));
+        using var j = JsonDocument.Parse(Encoding.UTF8.GetString(g, 20, BitConverter.ToInt32(g, 12))); var names = j.RootElement.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("name").GetString()!).ToList();
+        Assert.Equal(s.Interior!.Rooms.Count, names.Count(n => n.StartsWith("room_"))); Assert.Equal(s.Interior.Lights.Count, names.Count(n => n.StartsWith("light_"))); Assert.Equal(s.Interior.Slots.Count, names.Count(n => n.StartsWith("slot_")));
+        using var side = JsonDocument.Parse(GlbExporter.Sidecar(s)); Assert.Equal(s.Interior.Solids.Count, side.RootElement.GetProperty("interior").GetProperty("collision").GetArrayLength());
+    }
+
+    [Fact]
+    public void ShipsWithoutInteriorsSaySo() => Assert.Contains("no interior yet", Assert.Throws<ArgumentException>(() => Family.Build(new("grubb", ShipClass.Fighter, 1)).BuildInterior()).Message);
+}

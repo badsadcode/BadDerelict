@@ -96,6 +96,19 @@ public static class Textures
             });
         }
 
+        else if (set == TexSet.Tread)
+        {
+            // Raised diamond lugs, alternating direction, on plates with a seam at the tile border
+            const int cells = 24;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    int k = y * n + x; float u = (float)x / n * cells, v = (float)y / n * cells; int cx = (int)u, cy = (int)v; float du = u - cx - .5f, dv = v - cy - .5f; bool flip = (cx + cy) % 2 == 0;
+                    float p = (flip ? du + dv : du - dv) * .707f, q = (flip ? du - dv : du + dv) * .707f, d = 1 - (p * p / .13f + q * q / .012f);
+                    float e = MathF.Min(MathF.Min(x, n - 1 - x), MathF.Min(y, n - 1 - y)) / n; edge[k] = e + .0005f; val[k] = 1 + MathF.Max(0, MathF.Min(d, .4f)) * .55f; h[k] = MathF.Max(0, MathF.Min(d * 2, 1)) * .5f - (e < .004f ? 1 : 0);
+                }
+        }
+
         var t = new TextureMaps(n);
         float bump = set switch { TexSet.Plating => 1.5f, TexSet.Machinery => 2.4f, TexSet.Shell => 1.0f, _ => .5f } * n / 1024f;
         Parallel.For(0, n, y =>
@@ -120,6 +133,8 @@ public static class Textures
                         col = Vector3.Lerp(Vector3.One, new(1.02f, .96f, .88f), dirt);
                         rough = .92f + .28f * dirt - .2f * chip + .1f * fine[k];
                         break;
+                    case TexSet.Tread:
+                        v *= (.45f + .55f * Smooth(edge[k] / .006f)) * (1 - .4f * dirt); rough = .75f + .55f * dirt; break;
                     case TexSet.Machinery:
                         v *= (.6f + .4f * Smooth(edge[k] / .006f)) * (1 - .3f * dirt);
                         rough = .85f + .4f * dirt; break;

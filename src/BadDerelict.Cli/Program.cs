@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Numerics;
 using System.Text.Json;
 using BadDerelict.Core;
 using BadDerelict.Core.Export;
 using BadDerelict.Core.Families;
+using BadDerelict.Core.Interiors;
 using BadDerelict.Render;
 
 const string Help = """
@@ -13,6 +15,9 @@ BadDerelict - procedural spaceship generator
   badderelict render   --family F --class C     writes a PNG
   badderelict lineup                            every family x class on one sheet, plus silhouettes
                      --family F                 instead: every design of one family
+  badderelict rooms    --family F --class C     lists rooms with ids, kinds and positions
+  badderelict tour     --family F --class C     one view of every kind of room, or --room a,b,c
+  badderelict plan     --family F --class C     writes deck plans as SVG
   badderelict check                             geometry sanity for one ship, or all without --family
 
 Common options
@@ -20,9 +25,12 @@ Common options
   --design KEY      pick a layout ('list' shows them); otherwise the seed chooses
   --out PATH        output directory (generate, lineup) or file (render); default out/
   --tex N           texture size, default 1024
+  --interior        build rooms too (generate, render, check); halvorn bulk only for now
 Render options
   --look studio|space|silhouette|facing     facing paints inside-out faces red
   --yaw 38 --pitch 18 --zoom 1 --width 1600 --height 900 --samples 48 --ortho
+  --room ID|KIND                            stand inside a room (implies --interior, --look space)
+  --eye x,y,z --at x,y,z --fov 74           stand anywhere and look at a point
 
 Results are printed to stdout as JSON; errors go to stderr with exit code 1.
 """;
@@ -37,6 +45,9 @@ try
         "generate" => Generate(o),
         "render" => RenderOne(o),
         "lineup" => Lineup(o),
+        "rooms" => Rooms(o),
+        "plan" => Plan(o),
+        "tour" => Tour(o),
         "check" => Check(o),
         _ => throw new ArgumentException($"Unknown command '{args[0]}'. Run 'badderelict help'."),
     };
@@ -46,7 +57,61 @@ try
 }
 catch (Exception e) when (e is ArgumentException or FormatException or IOException) { Console.Error.WriteLine("error: " + e.Message); return 1; }
 
-static ShipModel Ship(Options o) => Family.Build(new(o.Text("family") ?? throw new ArgumentException("--family is required"), o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design")));
+static ShipModel Ship(Options o, bool interior = false)
+{
+    var s = Family.Build(new(o.Text("family") ?? throw new ArgumentException("--family is required"), o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design")));
+    if (o.Flag("interior") | interior) s.BuildInterior();
+    return s;
+}
+
+static object Rooms(Options o)
+{
+    var s = Ship(o, true); var m = s.Interior!;
+    return new { name = s.Name, rooms = m.Rooms.Select(r => new { r.Id, r.Kind, floor = MathF.Round(r.Floor, 2), area = MathF.Round(r.Area), centre = new[] { MathF.Round(r.Box.Centre.X, 1), MathF.Round(r.Box.Centre.Y, 1), MathF.Round(r.Box.Centre.Z, 1) }, windows = m.Windows.Count(w => w.Room == r.Id), slots = m.Slots.Count(q => q.Room == r.Id) }) };
+}
+
+static object Tour(Options o)
+{
+    var s = Ship(o, true); var m = s.Interior!; int w = o.Int("width", 900), h = o.Int("height", 520), cols = o.Int("cols", 3); string file = o.Text("out") ?? Path.Combine("out", Slug(s) + "-tour.png");
+    var rd = new Renderer(s, o.Int("tex", 1024));
+    var pick = o.Text("room") is { } list ? list.Split(',').Select(q => FindRoom(m, q.Trim())).ToList() : m.Rooms.Where(r => r.Kind is not ("lift" or "?")).GroupBy(r => r.Kind).Select(g => g.OrderByDescending(r => m.Windows.Count(q => q.Room == r.Id)).First()).ToList();
+    var sheet = new Image(w * cols, h * ((pick.Count + cols - 1) / cols)); int samples = o.Int("samples", 48); float fov = o.Float("fov", 74);
+    for (int i = 0; i < pick.Count; i++) { var (e, a) = StandIn(pick[i], m, rd); sheet.Paste(rd.Render(new(w, h, Samples: samples, Look: Look.Space, Eye: e, At: a, Fov: fov)), i % cols * w, i / cols * h); }
+    if (Path.GetDirectoryName(file) is { Length: > 0 } d) Directory.CreateDirectory(d);
+    File.WriteAllBytes(file, sheet.ToPng()); return new { name = s.Name, file, rooms = pick.Select(r => new { r.Id, r.Kind }) };
+}
+
+static Room FindRoom(InteriorModel m, string where) => m.Rooms.Where(q => q.Id.ToString() == where || q.Kind == where).MaxBy(q => m.Windows.Count(v => v.Room == q.Id) * 100 + q.Area) ?? throw new ArgumentException($"No room '{where}'. Kinds: {string.Join(", ", m.Rooms.Select(q => q.Kind).Distinct())}");
+
+static object Plan(Options o)
+{
+    var s = Ship(o, true); string file = o.Text("out") ?? Path.Combine("out", Slug(s) + "-plan.svg");
+    if (Path.GetDirectoryName(file) is { Length: > 0 } d) Directory.CreateDirectory(d);
+    File.WriteAllText(file, DeckPlan.Svg(s)); return new { name = s.Name, file };
+}
+
+/// <summary>Finds the spot in a room with the best view of it: as far back as possible, nothing in the face.</summary>
+static (Vector3 eye, Vector3 at) StandIn(Room r, InteriorModel m, Renderer rd)
+{
+    var walker = new Walker(m); var best = (score: -1f, eye: r.Box.Centre, at: r.Box.Centre + Vector3.UnitZ); float eyeY = r.Floor + 1.62f;
+    for (int i = 0; i < 9; i++) for (int j = 0; j < 9; j++)
+    {
+        var p = new Vector3(float.Lerp(r.Box.Min.X + .4f, r.Box.Max.X - .4f, i / 8f), eyeY, float.Lerp(r.Box.Min.Z + .4f, r.Box.Max.Z - .4f, j / 8f)); if (walker.StepTo(p.X, p.Z, r.Floor) is null) continue;
+        for (int a = 0; a < 16; a++)
+        {
+            if (r.Kind == "corridor" && a % 8 != (r.Box.Size.Z > r.Box.Size.X ? 0 : 4)) continue;
+            float yaw = MathF.Tau * a / 16, sum = 0, min = 99; for (int k = -3; k <= 3; k++) for (int v = -1; v <= 1; v++) { var d = Vector3.Normalize(new(MathF.Sin(yaw + k * .2f), v * .22f - .08f, MathF.Cos(yaw + k * .2f))); float t = MathF.Min(Exit(r.Box, p, d), rd.Clearance(p, d)); sum += MathF.Sqrt(t); min = MathF.Min(min, t); }
+            // Furniture in frame is good, a window is better
+            float seen = 0; bool InFrame(Vector3 q) { var v = q - p; float l = new Vector2(v.X, v.Z).Length(); return l > 1.2f && (v.X * MathF.Sin(yaw) + v.Z * MathF.Cos(yaw)) / l > .85f; }
+            seen += r.Furniture.Count(f => InFrame(f.Centre)) * 1.6f + m.Windows.Count(w => w.Room == r.Id && InFrame(w.Tunnel.Centre)) * 7;
+            float score = (sum + MathF.Min(seen, 26)) * MathF.Min(1, min / 1.1f); if (score > best.score) best = (score, p, p + new Vector3(MathF.Sin(yaw), r.Height > 4 ? .06f : -.1f, MathF.Cos(yaw)));
+        }
+    }
+    return (best.eye, best.at);
+
+    // Only distance inside the room counts, or every camera would press its nose to a window.
+    static float Exit(Box b, Vector3 p, Vector3 d) { float t = 99; for (int i = 0; i < 3; i++) if (MathF.Abs(d[i]) > 1e-5f) t = MathF.Min(t, ((d[i] > 0 ? b.Max[i] : b.Min[i]) - p[i]) / d[i]); return t; }
+}
 
 static string Slug(ShipModel s) => $"{s.Recipe.Family}-{s.Recipe.Class.ToString().ToLowerInvariant()}-{(s.Recipe.Design is { } d ? d + "-" : "")}{s.Recipe.Seed}";
 
@@ -57,16 +122,18 @@ static object Generate(Options o)
     string glb = Path.Combine(dir, Slug(s) + ".glb"), json = Path.Combine(dir, Slug(s) + ".json");
     File.WriteAllBytes(glb, GlbExporter.Write(s, tex)); File.WriteAllText(json, GlbExporter.Sidecar(s));
     var (lo, hi) = s.Bounds();
-    return new { name = s.Name, glb, json, triangles = s.Mesh.TriangleCount, length = MathF.Round(hi.Z - lo.Z, 1), decks = s.Decks.Count, windows = s.Openings.Count, sockets = s.Sockets.Count };
+    return new { name = s.Name, glb, json, triangles = s.Mesh.TriangleCount, length = MathF.Round(hi.Z - lo.Z, 1), decks = s.Decks.Count, windows = s.Openings.Count, sockets = s.Sockets.Count, rooms = s.Interior?.Rooms.Count ?? 0, interiorTriangles = s.Interior?.Rooms.Sum(r => r.Mesh.TriangleCount) ?? 0, windowsYouCanSeeThrough = s.Interior?.Windows.Count ?? 0 };
 }
 
 static object RenderOne(Options o)
 {
-    var s = Ship(o); var look = o.Enum("look", Look.Studio);
+    string? where = o.Text("room"); var s = Ship(o, where != null); var look = o.Enum("look", where != null || o.Has("eye") ? Look.Space : Look.Studio); var rd = new Renderer(s, o.Int("tex", 1024)); Vector3? eye = null; Vector3 at = default;
+    if (where != null) { var r = FindRoom(s.Interior!, where); var (e, a) = StandIn(r, s.Interior!, rd); eye = e; at = a; }
+    if (o.Has("eye")) { eye = o.Vector("eye"); at = o.Vector("at"); }
     string file = o.Text("out") ?? Path.Combine("out", Slug(s) + ".png");
     var shot = new Shot(o.Int("width", 1600), o.Int("height", 900), o.Float("yaw", 38), o.Float("pitch", 18), o.Int("samples", look is Look.Studio or Look.Space ? 48 : 8), look, o.Flag("ortho"), o.Float("zoom", 1),
-        new(o.Float("fx", 0), o.Float("fy", 0), o.Float("fz", 0)));
-    var sw = Stopwatch.StartNew(); var img = new Renderer(s, o.Int("tex", 1024)).Render(shot);
+        new(o.Float("fx", 0), o.Float("fy", 0), o.Float("fz", 0)), 0, eye, at, o.Float("fov", 74));
+    var sw = Stopwatch.StartNew(); var img = rd.Render(shot);
     if (Path.GetDirectoryName(file) is { Length: > 0 } d) Directory.CreateDirectory(d);
     File.WriteAllBytes(file, img.ToPng());
     return new { name = s.Name, file, triangles = s.Mesh.TriangleCount, seconds = MathF.Round((float)sw.Elapsed.TotalSeconds, 1) };
@@ -101,16 +168,17 @@ static object Check(Options o)
 {
     var recipes = o.Has("family") ? [new ShipRecipe(o.Text("family")!, o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"))]
         : Family.All.SelectMany(f => Enum.GetValues<ShipClass>().SelectMany(c => f.Designs(c) is { Count: > 0 } d ? d.Select(k => new ShipRecipe(f.Key, c, o.Seed(), k)) : [new ShipRecipe(f.Key, c, o.Seed())])).ToList();
+    bool inside = o.Flag("interior");
     var rows = recipes.Select(r =>
     {
-        var s = Family.Build(r); var (lo, hi) = s.Bounds(); float back = new Renderer(s, 64).BackfaceRatio();
+        var s = Family.Build(r); if (inside && s.SupportsInterior) s.BuildInterior(); var walk = s.Interior is { } im ? new Walker(im).Report() : null; var (lo, hi) = s.Bounds(); float back = new Renderer(s, 64).BackfaceRatio();
         bool finite = s.SubMeshes.All(m => m.Vertices.All(v => float.IsFinite(v.Position.LengthSquared()) && float.IsFinite(v.Normal.LengthSquared())));
-        return new CheckRow(s.Name, r.Family, r.Class.ToString().ToLowerInvariant(), s.Mesh.TriangleCount, MathF.Round(back, 4), finite, back < .01f && finite);
+        return new CheckRow(s.Name, r.Family, r.Class.ToString().ToLowerInvariant(), s.Mesh.TriangleCount, MathF.Round(back, 4), finite, back < .01f && finite && walk?.Ok != false, walk);
     }).ToList();
     return new CheckReport(rows.All(r => r.Ok), rows);
 }
 
-sealed record CheckRow(string Name, string Family, string Class, int Triangles, float BackfaceRatio, bool Finite, bool Ok);
+sealed record CheckRow(string Name, string Family, string Class, int Triangles, float BackfaceRatio, bool Finite, bool Ok, WalkReport? Walk = null);
 sealed record CheckReport(bool Ok, List<CheckRow> Ships);
 
 sealed class Options
@@ -130,6 +198,7 @@ sealed class Options
     public bool Flag(string k) => Text(k) is "true";
     public int Int(string k, int d) => Text(k) is { } t ? int.Parse(t) : d;
     public float Float(string k, float d) => Text(k) is { } t ? float.Parse(t) : d;
+    public Vector3 Vector(string k) { var p = (Text(k) ?? throw new ArgumentException($"--{k} x,y,z is required")).Split(','); return p.Length == 3 ? new(float.Parse(p[0]), float.Parse(p[1]), float.Parse(p[2])) : throw new ArgumentException($"--{k} must be x,y,z"); }
     public ulong Seed() => Text("seed") is { } t ? ulong.Parse(t) : 1;
     public T Enum<T>(string k, T d) where T : struct, System.Enum =>
         Text(k) is not { } t ? d : System.Enum.TryParse<T>(t, true, out var v) && System.Enum.IsDefined(v) ? v : throw new ArgumentException($"--{k} must be one of: {string.Join(", ", System.Enum.GetNames<T>()).ToLowerInvariant()}");

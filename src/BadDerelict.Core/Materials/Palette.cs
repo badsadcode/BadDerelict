@@ -3,10 +3,10 @@ using BadDerelict.Core.Geometry;
 
 namespace BadDerelict.Core.Materials;
 
-public enum TexSet { None, Plating, Machinery, BareMetal, Shell }
+public enum TexSet { None, Plating, Machinery, BareMetal, Shell, Tread }
 
 /// <summary>PBR material in linear colour. Emissive may exceed 1 and is exported via KHR_materials_emissive_strength.</summary>
-public sealed record Material(Vector3 Color, float Metallic, float Roughness, TexSet Tex = TexSet.None, Vector3 Emissive = default);
+public sealed record Material(Vector3 Color, float Metallic, float Roughness, TexSet Tex = TexSet.None, Vector3 Emissive = default, float Alpha = 1);
 
 /// <summary>Maps surface roles to materials. Swapping the palette re-themes a ship without touching geometry.</summary>
 public sealed class Palette
@@ -27,6 +27,11 @@ public sealed class Palette
             [Surf.LightRed] = new(new(.1f, 0, 0), 0, .4f, Emissive: new(9, .35f, .2f)),
             [Surf.LightGreen] = new(new(0, .1f, 0), 0, .4f, Emissive: new(.3f, 8, .9f)),
             [Surf.LightWhite] = new(new(.1f, .1f, .1f), 0, .4f, Emissive: new(8, 8, 7.5f)),
+            [Surf.Wall] = new(new(.27f, .27f, .245f), .05f, .55f, TexSet.Plating), [Surf.WallDark] = new(new(.075f, .08f, .085f), .2f, .55f, TexSet.Plating),
+            [Surf.Floor] = new(new(.15f, .15f, .155f), .55f, .5f, TexSet.Tread), [Surf.Trim] = new(new(.21f, .21f, .215f), .6f, .42f, TexSet.BareMetal),
+            [Surf.Lamp] = new(new(.1f, .1f, .1f), 0, .4f, Emissive: new(3.6f, 3.15f, 2.6f)), [Surf.Screen] = new(new(.01f, .02f, .025f), 0, .15f, Emissive: new(.2f, .8f, .85f)),
+            [Surf.Fabric] = new(new(.11f, .075f, .055f), 0, .9f), [Surf.Plant] = new(new(.05f, .16f, .035f), 0, .7f), [Surf.Clear] = new(new(.35f, .45f, .5f), 0, .05f, Alpha: .12f),
+            [Surf.GlowGrow] = new(new(.1f, .1f, .1f), 0, .4f, Emissive: new(4.2f, 1.1f, 3.6f)), [Surf.LightCase] = new(new(.42f, .03f, .02f), 0, .35f), // red safety gear
             [Surf.Decal] = new(new(.75f, .74f, .70f), 0, .6f, TexSet.Plating),
         };
     }

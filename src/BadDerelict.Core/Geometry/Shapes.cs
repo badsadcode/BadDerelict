@@ -29,7 +29,8 @@ public static class Shapes
     public static void Beam(this MeshBuilder b, Surf s, Vector3 from, Vector3 to, float w, float h, float chamfer = 0.15f)
     {
         float c = MathF.Min(w, h) * chamfer, x = w / 2, y = h / 2;
-        Vector2[] o = [new(-x + c, y), new(x - c, y), new(x, y - c), new(x, -y + c), new(x - c, -y), new(-x + c, -y), new(-x, -y + c), new(-x, y - c)];
+        // Bevels on thumb-thick rods cost more triangles than whole walls and never show.
+        Vector2[] o = c == 0 || MathF.Min(w, h) < .07f ? [new(-x, y), new(x, y), new(x, -y), new(-x, -y)] : [new(-x + c, y), new(x - c, y), new(x, y - c), new(x, -y + c), new(x - c, -y), new(-x + c, -y), new(-x, -y + c), new(-x, y - c)];
         b.With(Look(from, to), () => b.Extrude(s, o, 0, Vector3.Distance(from, to)));
     }
 
@@ -37,6 +38,13 @@ public static class Shapes
     public static void Extrude(this MeshBuilder b, Surf s, IReadOnlyList<Vector2> o, float z0, float z1)
     {
         b.LoftRings(s, [o.Select(p => V(p.X, p.Y, z0)).ToArray(), o.Select(p => V(p.X, p.Y, z1)).ToArray()]);
+    }
+
+    /// <summary>Extrudes a side profile (z, y) across X, centred. Profile runs back-bottom → front-bottom → up → back-top.</summary>
+    public static void Extrude2(this MeshBuilder b, Surf s, float w, IReadOnlyList<Vector2> o)
+    {
+        // Re-express the profile for Extrude, whose outline lives in the plane across its travel direction.
+        b.With(Frame(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY, Vector3.UnitX), () => b.Extrude(s, o.Select(p => new Vector2(-p.X, p.Y)).ToArray(), -w / 2, w / 2));
     }
 
     /// <summary>Skins a series of rings. Rings run clockwise when looking from the last ring back at the first... i.e. top → right → bottom → left with travel along +Z.</summary>
@@ -78,7 +86,7 @@ public static class Shapes
 
     public static void Cylinder(this MeshBuilder b, Surf s, Vector3 from, Vector3 to, float r, int segs = 12, float chamfer = 0.1f)
     {
-        float l = Vector3.Distance(from, to), c = MathF.Min(r * chamfer, l * 0.4f);
+        float l = Vector3.Distance(from, to), c = r < .1f ? 0 : MathF.Min(r * chamfer, l * 0.4f);
         b.With(Look(from, to), () => b.Lathe(s, [new(0, 0), new(r - c, 0), new(r, c), new(r, l - c), new(r - c, l), new(0, l)], segs));
     }
 

@@ -10,7 +10,8 @@ public enum Look { Studio, Space, Silhouette, Facing }
 
 /// <param name="Yaw">Degrees around the ship; 0 looks at the bow, 90 at the +X side.</param>
 /// <param name="Zoom">1 frames the whole ship.</param>
-public sealed record Shot(int Width, int Height, float Yaw = 38, float Pitch = 18, int Samples = 32, Look Look = Look.Studio, bool Ortho = false, float Zoom = 1, Vector3 Focus = default, float MetresAcross = 0);
+/// <param name="Eye">Set to stand somewhere, inside or out, and look towards At. Fov is horizontal, in degrees.</param>
+public sealed record Shot(int Width, int Height, float Yaw = 38, float Pitch = 18, int Samples = 32, Look Look = Look.Studio, bool Ortho = false, float Zoom = 1, Vector3 Focus = default, float MetresAcross = 0, Vector3? Eye = null, Vector3 At = default, float Fov = 74);
 
 public sealed class Image(int w, int h)
 {
@@ -32,10 +33,12 @@ public sealed class Renderer
 {
     private struct Tri { public Vector3 N0, N1, N2, Ng, T; public Vector2 U0, U1, U2; public float Tint, Hand; public byte Mat; }
 
-    private readonly Bvh _bvh; private readonly Tri[] _tris;
+    private readonly Bvh _bvh; private readonly Tri[] _tris; private readonly Bvh? _glass; private readonly Dictionary<(int, int, int), Core.Interiors.RoomLight[]> _lights = []; private const float LightCell = 4;
     private readonly Material[] _mats; private readonly TextureMaps?[] _tex;
     private readonly Vector3 _lo, _hi;
     private readonly Vector3[] _pos;
+
+    private readonly Func<Vector3?, bool> _indoors;
 
     public Renderer(ShipModel ship, int texSize = 1024)
     {
@@ -43,10 +46,13 @@ public sealed class Renderer
         var kinds = Enum.GetValues<Surf>();
         _mats = kinds.Select(k => ship.Palette[k]).ToArray();
         _tex = _mats.Select(m => m.Tex == TexSet.None ? null : Textures.Get(m.Tex, texSize)).ToArray();
-        foreach (var s in ship.SubMeshes)
+        _indoors = p => p is { } q && ship.Interior?.RoomAt(q) != null;
+        var glass = new List<Vector3>(); var hull = ship.SubMeshes; var all = ship.Interior is { } inside ? hull.Concat(inside.Rooms.SelectMany(r => r.Mesh.Build(Core.Interiors.InteriorModel.TexScale))) : hull;
+        foreach (var s in all)
             for (int i = 0; i < s.Indices.Length; i += 3)
             {
                 var (a, b, c) = (s.Vertices[s.Indices[i]], s.Vertices[s.Indices[i + 1]], s.Vertices[s.Indices[i + 2]]);
+                if (s.Surface == Surf.Clear) { glass.Add(a.Position); glass.Add(b.Position); glass.Add(c.Position); continue; }
                 pos.Add(a.Position); pos.Add(b.Position); pos.Add(c.Position);
                 var e1 = b.Position - a.Position; var e2 = c.Position - a.Position; var d1 = b.Uv - a.Uv; var d2 = c.Uv - a.Uv;
                 float det = d1.X * d2.Y - d2.X * d1.Y;
@@ -54,7 +60,36 @@ public sealed class Renderer
                 tris.Add(new Tri { N0 = a.Normal, N1 = b.Normal, N2 = c.Normal, Ng = Vector3.Normalize(Vector3.Cross(e1, e2)), T = t, U0 = a.Uv, U1 = b.Uv, U2 = c.Uv, Tint = a.Tint, Hand = det < 0 ? 1 : -1, Mat = (byte)s.Surface });
             }
         _tris = tris.ToArray(); _bvh = new Bvh(_pos = pos.ToArray()); (_lo, _hi) = ship.Bounds();
+        // Glass lives in its own tree: camera rays see it, light and bounces pass straight through.
+        if (glass.Count > 0) _glass = new Bvh(glass.ToArray());
+        foreach (var g in (ship.Interior?.Lights ?? []).SelectMany(l => Cells(l.Position, l.Range).Select(c => (c, l))).GroupBy(p => p.c)) _lights[g.Key] = g.Select(p => p.l).ToArray();
     }
+
+    private static (int, int, int) LightKey(Vector3 p) => ((int)MathF.Floor(p.X / LightCell), (int)MathF.Floor(p.Y / LightCell), (int)MathF.Floor(p.Z / LightCell));
+    private static IEnumerable<(int, int, int)> Cells(Vector3 p, float r)
+    {
+        var (a, b, c) = LightKey(p - new Vector3(r)); var (d, e, f) = LightKey(p + new Vector3(r));
+        for (int x = a; x <= d; x++) for (int y = b; y <= e; y++) for (int z = c; z <= f; z++) yield return (x, y, z);
+    }
+
+    /// <summary>One lamp picked in proportion to how much it matters here, traced with a shadow ray.</summary>
+    private Vector3 Lamps(Vector3 p, Vector3 n, Vector3 ng, Vector3 v, Vector3 f0, Vector3 diff, float rough, ref uint seed)
+    {
+        if (!_lights.TryGetValue(LightKey(p), out var near)) return Vector3.Zero;
+        float sum = 0; Core.Interiors.RoomLight? pick = null; float pw = 0;
+        foreach (var l in near)
+        {
+            var d = l.Position - p; float q = d.LengthSquared(); if (q > l.Range * l.Range || Vector3.Dot(d, ng) <= 0) continue;
+            float w = l.Intensity / MathF.Max(.05f, q); sum += w; if (Hash(ref seed) * sum < w) { pick = l; pw = w; }
+        }
+        if (pick is null) return Vector3.Zero;
+        var to = pick.Position + Sphere(ref seed) * .14f - p; float dist = to.Length(); var dir = to / dist; if (Vector3.Dot(n, dir) <= 0 || Vector3.Dot(ng, dir) <= 0) return Vector3.Zero;
+        float t = dist * .995f; if (_bvh.Hit(p, dir, ref t, out _, out _, true) >= 0) return Vector3.Zero;
+        float fade = 1 - MathF.Pow(dist / pick.Range, 4); return Shade(n, v, dir, pick.Color * (pick.Intensity / MathF.Max(.05f, dist * dist) * MathF.Max(0, fade) * sum / pw), f0, diff, rough);
+    }
+
+    /// <summary>Distance to the nearest surface, for placing cameras.</summary>
+    public float Clearance(Vector3 from, Vector3 dir) { float t = 200; _bvh.Hit(from, dir, ref t, out _, out _); return t; }
 
     public Image Render(Shot shot)
     {
@@ -64,7 +99,8 @@ public sealed class Renderer
         var fwd = -toCam; var up0 = MathF.Abs(toCam.Y) > .999f ? Vector3.UnitZ : Vector3.UnitY;
         var right = Vector3.Normalize(Vector3.Cross(fwd, up0)); var up = Vector3.Cross(right, fwd);
         const float fov = .42f; float tan = MathF.Tan(fov / 2), aspect = (float)w / h;
-        var c = (_lo + _hi) / 2;
+        var c = (_lo + _hi) / 2; bool stand = shot.Eye is not null; float tanX = MathF.Tan(shot.Fov * MathF.PI / 360);
+        if (stand) { fwd = Vector3.Normalize(shot.At - shot.Eye!.Value); toCam = -fwd; right = Vector3.Normalize(Vector3.Cross(fwd, Vector3.UnitY)); up = Vector3.Cross(right, fwd); }
         // Fit by projecting actual vertices: bounding boxes leave diagonal ships tiny in frame.
         float dist = 0, half;
         (float a, float b) X = (float.MaxValue, float.MinValue), Y = X;
@@ -92,8 +128,10 @@ public sealed class Renderer
         if (space) sun = Vector3.Normalize(-right * .62f + up * .72f + toCam * .62f);
         // Planet limb crosses the lower part of the frame whatever the camera angle.
         var planet = Vector3.Normalize(fwd * MathF.Cos(PlanetSize + .10f) - Vector3.Normalize(up + right * .22f) * MathF.Sin(PlanetSize + .10f));
-        var env = new Env(space, planet, sun);
-        var acc = new Vector3[w * h];
+        // Standing in a ship, the sky must stay put while you look around.
+        if (stand) { sun = Vector3.Normalize(new(.62f, .42f, .5f)); rim = Vector3.Normalize(new(-.7f, -.2f, .5f)); planet = Vector3.Normalize(new(.35f, -.95f, .45f)); }
+        var env = new Env(space, planet, sun, _indoors(shot.Eye));
+        var acc = new Vector3[w * h]; var guide = stand ? new Guide[w * h] : null;
         Parallel.For(0, h, y =>
         {
             for (int x = 0; x < w; x++)
@@ -104,7 +142,8 @@ public sealed class Renderer
                     float jx = (Frac(s * .7548777f + Hash(ref seed) * .15f)), jy = Frac(s * .5698403f + Hash(ref seed) * .15f);
                     float px = (2 * (x + jx) / w - 1) * aspect, py = 1 - 2 * (y + jy) / h;
                     Vector3 o, d;
-                    if (shot.Ortho) { o = c + toCam * (dist * 4 + 1000) + right * px * half + up * py * half; d = fwd; }
+                    if (stand) { o = shot.Eye!.Value; d = Vector3.Normalize(fwd + (right * px / aspect + up * py / aspect) * tanX); }
+                    else if (shot.Ortho) { o = c + toCam * (dist * 4 + 1000) + right * px * half + up * py * half; d = fwd; }
                     else { o = c + toCam * dist; d = Vector3.Normalize(fwd + right * px * tan + up * py * tan); }
                     var l = shot.Look switch
                     {
@@ -115,9 +154,18 @@ public sealed class Renderer
                     sum += Vector3.Min(l, new(12));
                 }
                 acc[y * w + x] = sum / shot.Samples;
+                if (guide != null) { float px = (2 * (x + .5f) / w - 1), py = 1 - 2 * (y + .5f) / h; guide[y * w + x] = Look1(shot.Eye!.Value, Vector3.Normalize(fwd + (right * px + up * py / aspect) * tanX)); }
             }
         });
-        if (shot.Look is Look.Studio or Look.Space) Bloom(acc, w, h);
+        float exposure = 1.15f;
+        if (guide != null) acc = Denoise(acc, guide, w, h);
+        if (env.Indoors)
+        {
+            // Eyes adapt: aim the geometric mean at mid grey, within reason, so dim rooms stay moody but readable.
+            float mean = MathF.Exp(acc.Average(q => MathF.Log(.004f + MathF.Min(4, (q.X + q.Y * 2 + q.Z) / 4)))); exposure = Math.Clamp(.125f / mean, .5f, 4.5f);
+            for (int i = 0; i < acc.Length; i++) acc[i] *= exposure / 1.15f;
+        }
+        if (shot.Look is Look.Studio or Look.Space) Bloom(acc, w, h, env.Indoors ? .2f : .55f);
         var img = new Image(w, h);
         for (int i = 0; i < acc.Length; i++)
         {
@@ -160,7 +208,7 @@ public sealed class Renderer
         return c + new Vector3(1.0f, .92f, .8f) * MathF.Pow(a, 14) * 1.2f + new Vector3(.35f, .55f, .9f) * MathF.Pow(b, 6) * .55f;
     }
 
-    private readonly record struct Env(bool Space, Vector3 Planet, Vector3 Sun);
+    private readonly record struct Env(bool Space, Vector3 Planet, Vector3 Sun, bool Indoors);
     private const float PlanetSize = 1.05f; // angular radius in radians: a low orbit
 
     /// <summary>What surfaces see in space: black, except blue bounce from the planet and a faint nebula.</summary>
@@ -210,14 +258,19 @@ public sealed class Renderer
         for (int bounce = 0; bounce < 3; bounce++)
         {
             float t = float.MaxValue; int i = _bvh.Hit(o, d, ref t, out float u, out float v);
+            if (bounce == 0 && _glass != null)
+            {
+                float tg = t; if (_glass.Hit(o, d, ref tg, out _, out _) >= 0) { L += new Vector3(.006f, .009f, .012f); beta *= new Vector3(.86f, .91f, .93f); }
+            }
             if (i < 0)
             {
-                if (bounce == 0 && env.Space) return Backdrop(d, env);
+                if (bounce == 0 && env.Space) return L + beta * Backdrop(d, env);
                 if (bounce == 0) { float g = Math.Clamp(py * .5f + .5f, 0, 1); return Vector3.Lerp(new(.085f, .095f, .115f), new(.022f, .027f, .037f), g); }
                 L += beta * (env.Space ? SpaceSky(d, env) : Sky(d)); break;
             }
             ref readonly var q = ref _tris[i]; var m = _mats[q.Mat]; float r = 1 - u - v;
-            L += beta * (bounce > 0 ? Vector3.Min(m.Emissive, new(3)) : m.Emissive);
+            // Ceiling lamps already light the room through Lamps(); counting them again on bounces would double it.
+            if (bounce == 0 || q.Mat != (byte)Surf.Lamp) L += beta * (bounce > 0 ? Vector3.Min(m.Emissive, new(3)) : m.Emissive);
             var n = Vector3.Normalize(q.N0 * r + q.N1 * u + q.N2 * v); var ng = q.Ng;
             if (Vector3.Dot(ng, d) > 0) { ng = -ng; n = -n; }
             var baseCol = m.Color * q.Tint; float rough = m.Roughness, metal = m.Metallic;
@@ -233,7 +286,8 @@ public sealed class Renderer
             var p = o + d * t + ng * eps; var V = -d;
             var f0 = Vector3.Lerp(new(.04f), baseCol, metal); var diff = baseCol * (1 - metal);
             L += beta * Direct(p, n, ng, V, Vector3.Normalize(sun + Sphere(ref seed) * .035f), env.Space ? new Vector3(5.4f, 5.0f, 4.5f) : new Vector3(3.6f, 3.4f, 3.1f), f0, diff, rough);
-            L += beta * Direct(p, n, ng, V, Vector3.Normalize(rim + Sphere(ref seed) * .12f), env.Space ? new Vector3(.45f, .8f, 1.35f) : new Vector3(1.1f, 1.5f, 2.2f), f0, diff, rough);
+            if (!env.Indoors) L += beta * Direct(p, n, ng, V, Vector3.Normalize(rim + Sphere(ref seed) * .12f), env.Space ? new Vector3(.45f, .8f, 1.35f) : new Vector3(1.1f, 1.5f, 2.2f), f0, diff, rough);
+            if (_lights.Count > 0) L += beta * Lamps(p, n, ng, V, f0, diff, rough, ref seed);
 
             float nv = MathF.Max(.02f, Vector3.Dot(n, V)); var F = f0 + (Vector3.One - f0) * MathF.Pow(1 - nv, 5) * (1 - rough * .7f);
             float ps = Math.Clamp((F.X + F.Y + F.Z) / 3 / MathF.Max(1e-4f, (F.X + F.Y + F.Z + diff.X + diff.Y + diff.Z) / 3), .1f, .9f);
@@ -251,21 +305,68 @@ public sealed class Renderer
 
     private Vector3 Direct(Vector3 p, Vector3 n, Vector3 ng, Vector3 v, Vector3 l, Vector3 power, Vector3 f0, Vector3 diff, float rough)
     {
-        float nl = Vector3.Dot(n, l); if (nl <= 0 || Vector3.Dot(ng, l) <= 0 || Any(p, l)) return Vector3.Zero;
+        if (Vector3.Dot(n, l) <= 0 || Vector3.Dot(ng, l) <= 0 || Any(p, l)) return Vector3.Zero;
+        return Shade(n, v, l, power, f0, diff, rough);
+    }
+
+    private static Vector3 Shade(Vector3 n, Vector3 v, Vector3 l, Vector3 power, Vector3 f0, Vector3 diff, float rough)
+    {
+        float nl = Vector3.Dot(n, l);
         var h = Vector3.Normalize(l + v); float a = MathF.Max(.004f, rough * rough), a2 = a * a, nh = MathF.Max(0, Vector3.Dot(n, h)), nv = MathF.Max(.02f, Vector3.Dot(n, v));
         float dd = nh * nh * (a2 - 1) + 1, D = a2 / (MathF.PI * dd * dd), k = a / 2, G = 1 / ((nl * (1 - k) + k) * (nv * (1 - k) + k) * 4);
         var F = f0 + (Vector3.One - f0) * MathF.Pow(1 - MathF.Max(0, Vector3.Dot(h, v)), 5);
         return power * nl * (diff / MathF.PI + Vector3.Min(F * D * G, new(4)));
     }
 
-    private static void Bloom(Vector3[] a, int w, int h)
+    private struct Guide { public Vector3 Albedo, Normal, Pos; public bool Skip; }
+
+    /// <summary>What a pixel looks at, without lighting. Tells the denoiser which neighbours belong together.</summary>
+    private Guide Look1(Vector3 o, Vector3 d)
+    {
+        float t = float.MaxValue; int i = _bvh.Hit(o, d, ref t, out float u, out float v); if (i < 0) return new() { Skip = true };
+        ref readonly var q = ref _tris[i]; var m = _mats[q.Mat]; float r = 1 - u - v; var c = m.Color * q.Tint;
+        if (_tex[q.Mat] is { } tx) { var uv = q.U0 * r + q.U1 * u + q.U2 * v; c *= tx.Color[Wrap((int)MathF.Floor(uv.Y * tx.Size), tx.Size) * tx.Size + Wrap((int)MathF.Floor(uv.X * tx.Size), tx.Size)]; }
+        var n = Vector3.Dot(q.Ng, d) > 0 ? -q.Ng : q.Ng; return new() { Albedo = c + new Vector3(.03f), Normal = n, Pos = o + d * t, Skip = m.Emissive.LengthSquared() > 0 };
+    }
+
+    /// <summary>Edge-aware wavelet filter over lighting only: surface detail is divided out first and put back afterwards.</summary>
+    private static Vector3[] Denoise(Vector3[] a, Guide[] g, int w, int h)
+    {
+        var c = new Vector3[a.Length]; for (int i = 0; i < a.Length; i++) c[i] = g[i].Skip ? a[i] : a[i] / g[i].Albedo;
+        float[] k = [.375f, .25f, .0625f];
+        for (int pass = 0; pass < 4; pass++)
+        {
+            int step = 1 << pass; var src = c; var dst = new Vector3[a.Length]; float sl = 3.2f / (1 + pass);
+            Parallel.For(0, h, y =>
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    int i = y * w + x; if (g[i].Skip) { dst[i] = src[i]; continue; }
+                    var sum = Vector3.Zero; float ws = 0, l0 = MathF.Log(.05f + src[i].Y);
+                    for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++)
+                    {
+                        int xx = x + dx * step, yy = y + dy * step; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; int j = yy * w + xx; if (g[j].Skip) continue;
+                        float nd = Vector3.Dot(g[i].Normal, g[j].Normal); if (nd < .7f) continue;
+                        float plane = MathF.Abs(Vector3.Dot(g[j].Pos - g[i].Pos, g[i].Normal)); if (plane > .06f) continue;
+                        float dl = MathF.Abs(MathF.Log(.05f + src[j].Y) - l0) / sl; float q = k[Math.Abs(dx)] * k[Math.Abs(dy)] * MathF.Exp(-dl * dl) * nd; sum += src[j] * q; ws += q;
+                    }
+                    dst[i] = ws > 0 ? sum / ws : src[i];
+                }
+            });
+            c = dst;
+        }
+        for (int i = 0; i < a.Length; i++) if (!g[i].Skip) c[i] *= g[i].Albedo;
+        return c;
+    }
+
+    private static void Bloom(Vector3[] a, int w, int h, float strength)
     {
         float sigma = h * .011f; int r = (int)(sigma * 3); if (r < 1) return;
         var k = Enumerable.Range(-r, 2 * r + 1).Select(i => MathF.Exp(-i * i / (2 * sigma * sigma))).ToArray(); float ks = k.Sum();
         var x1 = new Vector3[a.Length]; var x2 = new Vector3[a.Length];
         Parallel.For(0, h, y => { for (int x = 0; x < w; x++) { var s = Vector3.Zero; for (int i = -r; i <= r; i++) { int q = x + i; if (q >= 0 && q < w) s += Vector3.Max(Vector3.Zero, a[y * w + q] - new Vector3(1.4f)) * k[i + r]; } x1[y * w + x] = s / ks; } });
         Parallel.For(0, h, y => { for (int x = 0; x < w; x++) { var s = Vector3.Zero; for (int i = -r; i <= r; i++) { int q = y + i; if (q >= 0 && q < h) s += x1[q * w + x] * k[i + r]; } x2[y * w + x] = s / ks; } });
-        for (int i = 0; i < a.Length; i++) a[i] += x2[i] * .55f;
+        for (int i = 0; i < a.Length; i++) a[i] += x2[i] * strength;
     }
 
     private static Vector3 Aces(Vector3 x) => x * (x * 2.51f + new Vector3(.03f)) / (x * (x * 2.43f + new Vector3(.59f)) + new Vector3(.14f));

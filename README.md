@@ -4,7 +4,7 @@ Procedural spaceships for games, from *Bad Ideas Works*. Engine-agnostic, writte
 
 ![Halvorn monolith](docs/hero.jpg)
 
-**Status: hull study.** Exteriors only. Interiors, the editor, explore mode, stations and derelicts come next.
+**Status: hulls, and the first ship you can walk through.** Interiors work for one design so far (`halvorn` freighter `bulk`). The editor, explore mode, stations and derelicts come next.
 
 ## Try it
 
@@ -26,7 +26,31 @@ dotnet run -c Release --project src/BadDerelict.Cli -- generate --family kestran
 - `.json`: sockets, windows and reserved deck space.
 - Metres, +Y up, +Z towards the bow.
 
-Windows are currently framed glowing panels at the eye height of a reserved deck. They are not yet cut through the hull.
+Without an interior, windows are framed glowing panels. With one, many of them become real holes.
+
+## Interiors
+
+![Rooms aboard Overdue Inspection](docs/interior.jpg)
+
+![Looking in from outside](docs/look-in.jpg)
+
+```bash
+dotnet run -c Release --project src/BadDerelict.Cli -- generate --family halvorn --class freighter --design bulk --interior
+```
+
+| Command | Gives you |
+|---|---|
+| `tour` | One picture per kind of room, or `--room bridge,galley,42` |
+| `render --room captain` | A view inside one room; `--eye x,y,z --at x,y,z` for any other spot |
+| `plan` | [Deck plans](docs/plan.svg) as SVG |
+| `rooms` | Room list with ids, sizes and positions |
+| `check --interior` | Walks the ship and reports what cannot be reached |
+
+Rooms and hull share one space: the hull is carved out around the rooms, and a window is a tunnel through both. Windows whose view is blocked by outside machinery stay painted.
+
+In the `.glb`, every room is its own node (`interior/room_12_galley`) so an engine can cull or stream it, with its lights (`KHR_lights_punctual`) and slots (`slot_bunk_7`, `slot_loot_12`, ...) as children. A slot's local +Z is the direction a user faces or a prop looks. The `.json` adds rooms, doors, ladders, lift stops and box collision.
+
+Doors are open doorways: position, size and direction are data, and the game supplies the moving leaf. Lift cars are part of the room mesh for now.
 
 ## The shipyards
 
@@ -63,6 +87,7 @@ dotnet run -c Release --project src/BadDerelict.Cli -- lineup --family halvorn -
 | `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays, vents and exposed guts |
 | `Core/Parts` | Engines, turrets, windows, machinery |
 | `Core/Families` | One file per shipyard; ship designs live here |
+| `Core/Interiors` | `Planner` decides where rooms go, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot |
 | `Core/Materials` | Palettes and procedural textures |
 | `Core/Export` | glTF, JSON, PNG |
 | `Render` | CPU path tracer used for previews and geometry checks |

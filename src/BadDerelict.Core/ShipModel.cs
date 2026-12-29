@@ -34,12 +34,28 @@ public sealed class ShipModel(ShipRecipe recipe, string name, Palette palette, f
     /// <summary>Metres per texture tile. Bigger ships use bigger plates.</summary>
     public float TexScale { get; } = texScale;
 
+    /// <summary>Rooms, once <see cref="BuildInterior"/> has run.</summary>
+    public Interiors.InteriorModel? Interior { get; private set; }
+    /// <summary>Set by designs that support interiors.</summary>
+    internal Func<Interiors.InteriorModel>? InteriorPlan { get; set; }
+    public bool SupportsInterior => InteriorPlan != null;
+
+    /// <summary>Generates rooms and cuts the hull to fit. Must run before the exterior mesh is read.</summary>
+    public Interiors.InteriorModel BuildInterior()
+    {
+        if (Interior != null) return Interior;
+        if (InteriorPlan is null) throw new ArgumentException($"{Name} has no interior yet. Try --family halvorn --class freighter --design bulk.");
+        if (_built != null) throw new InvalidOperationException("BuildInterior must be called before the exterior mesh is used.");
+        var plan = InteriorPlan(); new Interiors.RoomBuilder(this, plan, new Rng(Recipe.Seed).Fork("interior")).Build();
+        return Interior = plan;
+    }
+
     private List<SubMesh>? _built;
     public IReadOnlyList<SubMesh> SubMeshes => _built ??= Mesh.Build(TexScale);
 
     public (Vector3 min, Vector3 max) Bounds()
     {
-        Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
+        Vector3 lo = new(float.MaxValue), hi = new(float.MinValue); // the hull always encloses the rooms
         foreach (var v in SubMeshes.SelectMany(s => s.Vertices)) { lo = Vector3.Min(lo, v.Position); hi = Vector3.Max(hi, v.Position); }
         return (lo, hi);
     }
