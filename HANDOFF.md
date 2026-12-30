@@ -1,6 +1,6 @@
 # Handoff
 
-State on 30 December 2026, at commit `8be1965`. Read `README.md` first: it covers the commands, the ships, the exported files and the code layout. This file holds what the README does not: what is unproven, what to do next, and what will bite you.
+For continuing work on BadDerelict itself. State on 30 December 2026; the code is that of commit `8be1965`. Read `README.md` first: it covers the commands, the ships, the exported files and the code layout. This file holds what the README does not: what is unproven, what to do next, and what will bite you.
 
 ## Where things stand
 
@@ -23,14 +23,22 @@ The mothership is the newest work and is finished as asked. Checked so far:
 
 ## Do next
 
-1. Build it here, run the tests, and make one mothership (commands below).
-2. Import the `.glb` into the target engine. Look at scale, lights, glass, and which way markers face (+Z). Check that `extras` arrive: they hold how doors and lifts move.
-3. Open `door_*`, `hangar_door_*` and `lift_car` from that data. The files contain no animation.
-4. Load `_collision.glb`: `collision_hull` as a triangle mesh, the rest as boxes or convex shapes. Walk from `crew_quarters_spawn_1` to `hangar_ramp_1`.
-5. Put the real craft on `hangar_dock_1` and fly it out. If its size differs, use `--parts craft=LENGTHxWIDTHxHEIGHT`.
-6. Fix here, in the generator, whatever that turns up. Do not patch exported files by hand.
+This is for developing BadDerelict itself on the owner's Windows PC.
 
-Wanted later, not started: a real app window with an explore mode, an editor, space stations, derelicts, and seeds that change the shape of the other three yards as much as they change Halvorn warships and the mothership. Ask the owner which comes first.
+First, once:
+
+1. Install the .NET 10 SDK, then run the tests. They have only ever run on Linux, so a failure here may be a Windows difference and not a broken ship. Find out which before changing anything.
+2. Generate and render one mothership (commands below) to confirm that the whole chain works.
+
+Then pick the next piece of work with the owner. None of these has been started or designed:
+
+| Work | Why, and what is already there |
+|---|---|
+| App window with explore mode | Suggested first. Until now there was only a command line, developed on a machine without a GPU or screen. The app should show a ship, change seed and parts, and let you walk inside. Ready to use: `Family.Build`, `ship.Parts` and `--parts` for the menus, `Interior.Solids` and `Walker` for collision, `Movers` for doors and lift, detail levels for speed. `BadDerelict.Core` has no third-party packages and should stay that way; the app can be its own project |
+| More variety in the other yards | Kestrane, Choir and Grubb's older ships still have one shape per class. Follow `HalvornFleet` or `GrubbMothership`: menus of parts, picked by the seed |
+| Space stations | Can reuse hull, parts, planner and furnishing. Needs its own kind of family, since `ShipClass` only knows fighter, freighter and warship |
+| Derelicts | Damage applied to existing ships: holes, missing plates, dead lights, blocked routes. `MeshBuilder.Subtract` cuts boxes only, and `Walker` can prove that a wreck is still passable |
+| Editor | Best after the app window, on top of it |
 
 ## Commands
 
@@ -44,6 +52,10 @@ dotnet run -c Release --project src/BadDerelict.Cli -- generate --family grubb -
 
 ```bash
 dotnet run -c Release --project src/BadDerelict.Cli -- check --family grubb --class freighter --design mothership --seed 8
+```
+
+```bash
+dotnet run -c Release --project src/BadDerelict.Cli -- render --family grubb --class freighter --design mothership --seed 8 --look space --out out/ship.png
 ```
 
 ```bash
