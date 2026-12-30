@@ -38,11 +38,14 @@ public sealed class Renderer
     private readonly Vector3 _lo, _hi;
     private readonly Vector3[] _pos;
 
+    /// <summary>Vehicles stand on open ground at y = 0. Everything else floats.</summary>
+    private readonly bool _ground;
+    private static readonly Vector3 Dust = new(.20f, .17f, .14f);
     private readonly Func<Vector3?, bool> _indoors;
 
     public Renderer(ShipModel ship, int texSize = 1024)
     {
-        var pos = new List<Vector3>(); var tris = new List<Tri>();
+        _ground = ship.Interior is { IsVehicle: true }; var pos = new List<Vector3>(); var tris = new List<Tri>();
         var kinds = Enum.GetValues<Surf>();
         _mats = kinds.Select(k => ship.Palette[k]).ToArray();
         _tex = _mats.Select(m => m.Tex == TexSet.None ? null : Textures.Get(m.Tex, texSize)).ToArray();
@@ -165,7 +168,7 @@ public sealed class Renderer
         if (env.Indoors)
         {
             // Eyes adapt: aim the geometric mean at mid grey, within reason, so dim rooms stay moody but readable.
-            float mean = MathF.Exp(acc.Average(q => MathF.Log(.004f + MathF.Min(4, (q.X + q.Y * 2 + q.Z) / 4)))); exposure = Math.Clamp(.125f / mean, .5f, 4.5f);
+            float mean = MathF.Exp(acc.Average(q => MathF.Log(.004f + MathF.Min(4, (q.X + q.Y * 2 + q.Z) / 4)))); exposure = Math.Clamp(.125f / mean, .5f, _ground ? 1.8f : 4.5f);
             for (int i = 0; i < acc.Length; i++) acc[i] *= exposure / 1.15f;
         }
         if (shot.Look is Look.Studio or Look.Space) Bloom(acc, w, h, env.Indoors ? .2f : .55f);
@@ -264,6 +267,17 @@ public sealed class Renderer
             if (bounce == 0 && _glass != null)
             {
                 float tg = t; if (_glass.Hit(o, d, ref tg, out _, out _) >= 0) { L += new Vector3(.006f, .009f, .012f); beta *= new Vector3(.86f, .91f, .93f); }
+            }
+            if (_ground && d.Y < -1e-4f && o.Y > 0 && -o.Y / d.Y is var down && down < t)
+            {
+                // The studio floor fades into the backdrop; outdoors it runs to the horizon
+                var g = o + d * down; float far = new Vector2(g.X, g.Z).Length() / (_hi - _lo).Length(); if (env.Space || bounce > 0 || Hash(ref seed) < MathF.Exp(-far * far * .9f))
+                {
+                    var up = Vector3.UnitY; var at = g with { Y = eps }; float grain = .72f + .56f * Fbm(new(g.X * 1.7f, 3, g.Z * 1.7f)); var tone = Dust * grain * (env.Space ? 1 : .55f);
+                    L += beta * Direct(at, up, up, -d, Vector3.Normalize(sun + Sphere(ref seed) * .035f), env.Space ? new(5.4f, 5.0f, 4.5f) : new(3.6f, 3.4f, 3.1f), new(.02f), tone, .95f); if (_lights.Count > 0) L += beta * Lamps(at, up, up, -d, new(.02f), tone, .95f, ref seed);
+                    d = Vector3.Normalize(up + Sphere(ref seed) * .999f); beta *= tone; o = at; continue;
+                }
+                i = -1;
             }
             if (i < 0)
             {

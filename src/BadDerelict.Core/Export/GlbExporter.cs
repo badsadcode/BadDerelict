@@ -71,7 +71,9 @@ public static partial class GlbExporter
                 lights = n.Lights.Select(l => new { l.Room, position = A(l.Position), color = A(l.Color), l.Intensity, l.Range, l.Flickers }),
                 slots = n.Slots.Select(q => new { q.Name, q.Room, q.Kind, position = A(q.Position), forward = A(q.Forward) }),
                 windows = n.Windows.Select(w => new { w.Room, window = w.Opening, launchOpening = w.IsField }),
-                movers = n.Movers.Count == 0 ? null : n.Movers.Select(v => new { v.Name, v.Kind, v.Group, carrier = v.Carrier?.Name, v.Rooms, pivot = A(v.Pivot), slide = v.Slide == default ? null : A(v.Slide), axis = v.Angle == 0 ? null : A(v.Axis), angle = v.Angle == 0 ? (float?)null : v.Angle, stops = v.Stops.Length == 0 ? null : v.Stops, collision = v.Solids.Select(b => (float[])[.. A(b.Min), .. A(b.Max)]) }),
+                // Angles in degrees; positive swings of the suspension lift the wheel, positive steering turns left
+                wheels = n.Wheels.Count == 0 ? null : n.Wheels.Select(w => new { w.Name, position = A(w.Centre), w.Radius, w.Width, w.Steer, w.Travel, suspensionAxis = A(w.Axis), w.Up, w.Down }),
+                movers = n.Movers.Count == 0 ? null : n.Movers.Select(v => new { v.Name, v.Kind, v.Group, carrier = v.Carrier?.Name, v.Rooms, pivot = A(v.Pivot), slide = v.Slide == default ? null : A(v.Slide), axis = v.Angle == 0 ? null : A(v.Axis), angle = v.Angle == 0 ? (float?)null : v.Angle, stops = v.Stops.Length == 0 ? null : v.Stops, wheel = v.Wheel?.Name, lookAt = v.Aim?.Name, collision = v.Solids.Select(b => (float[])[.. A(b.Min), .. A(b.Max)]) }),
                 dock = n.Dock is not { } k ? null : new { room = k.Room, position = A(k.Ground), forward = A(k.Forward), width = k.Size.X, height = k.Size.Y, length = k.Size.Z, rampMin = A(k.Ramp.Min), rampMax = A(k.Ramp.Max) },
                 ramps = n.Ramps.Count == 0 ? null : n.Ramps.Select(r => new { r.Group, top = A(r.Top), foot = A(r.Foot), r.Width }),
                 ladders = n.Ladders.Select(l => new { foot = A(l.Foot), facing = A(l.Facing), l.TopY }),

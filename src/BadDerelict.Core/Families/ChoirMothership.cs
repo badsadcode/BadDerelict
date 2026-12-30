@@ -14,9 +14,9 @@ namespace BadDerelict.Core.Families;
 public sealed partial class Choir
 {
     private const string Bearing = "bearer", Towering = "cathedral";
-    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Freighter => [Bearing, Mothership], ShipClass.Warship => [Towering, Mothership], _ => [] };
+    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Freighter => [Bearing, Mothership], ShipClass.Warship => [Towering, Mothership], ShipClass.Vehicle => Vehicles, _ => [] };
     /// <summary>A plain seed still gives a bearer or a cathedral. The mothership has to be asked for.</summary>
-    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Freighter => [Bearing], ShipClass.Warship => [Towering], _ => [] };
+    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Freighter => [Bearing], ShipClass.Warship => [Towering], ShipClass.Vehicle => Vehicles, _ => [] };
     protected override ShipModel BuildDesign(ShipRecipe r) => r.Design != Mothership ? base.BuildDesign(r) : r.Class == ShipClass.Warship ? new Reckoner(r).Build() : new Matron(r).Build();
 
     private class Matron(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("choirpaint")).WithWalls(0xC2BBAF, 0x35303F, 0x463A66), names ?? Christened, 9)

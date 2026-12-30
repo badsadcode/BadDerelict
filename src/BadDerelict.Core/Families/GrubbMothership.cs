@@ -15,9 +15,9 @@ namespace BadDerelict.Core.Families;
 public sealed partial class Grubb
 {
     private const string Hauling = "hauler", Breaking = "breaker";
-    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Freighter => [Hauling, Mothership], ShipClass.Warship => [Breaking, Mothership], _ => [] };
+    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Freighter => [Hauling, Mothership], ShipClass.Warship => [Breaking, Mothership], ShipClass.Vehicle => Vehicles, _ => [] };
     /// <summary>A plain seed still gives a hauler or a breaker. The mothership has to be asked for.</summary>
-    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Freighter => [Hauling], ShipClass.Warship => [Breaking], _ => [] };
+    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Freighter => [Hauling], ShipClass.Warship => [Breaking], ShipClass.Vehicle => Vehicles, _ => [] };
     protected override ShipModel BuildDesign(ShipRecipe r) => r.Design != Mothership ? base.BuildDesign(r) : r.Class == ShipClass.Warship ? new Bailiff(r).Build() : new Tender(r).Build();
 
     private class Tender(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("grubbpaint")).WithWalls(0xB3A27C, 0x4A4238, 0x6A3420), names ?? Christened, 14)

@@ -48,6 +48,13 @@ Dropship (--class dropship; any --family)
   Seats eight, 13 x 9.4 x 4.4 m, with a cockpit, a troop bay and a tail ramp. Place it on a mothership's hangar_dock_1
   marker and it stands on the floor there, nose to the gate
 
+Vehicles (--class vehicle; any --family; --design scout, rover or hauler)
+  Stand on their wheels at y = 0. Doors, wheels, hubs and suspension arms are parts of their own, with their limits
+  --doors 0 to 1    opens the doors in renders
+  --steer -1 to 1   full lock right to left; --bounce -1 to 1 moves the suspension from hanging free to pushed right up
+  --roll METRES     turns the wheels as if driven that far
+  --room cabin      looks out from behind the front seats
+
 Results are printed to stdout as JSON; errors go to stderr with exit code 1.
 """;
 
@@ -77,7 +84,7 @@ catch (Exception e) when (e is ArgumentException or FormatException or IOExcepti
 static ShipModel Ship(Options o, bool interior = false)
 {
     var s = Family.Build(new(o.Text("family") ?? throw new ArgumentException("--family is required"), o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"), o.Text("parts")) { WithDropship = o.Flag("dropship"), WithPods = o.Flag("pods") });
-    if (s.Interior is { Named: true } n) { n.DoorsOpen = o.Float("doors", 0); n.GateOpen = o.Float("gate", 0); n.RampsOpen = o.Float("ramp", n.RampsOpen); n.PodsAway = o.Float("launch", 0); }
+    if (s.Interior is { Named: true } n) { n.DoorsOpen = o.Float("doors", 0); n.GateOpen = o.Float("gate", 0); n.RampsOpen = o.Float("ramp", n.RampsOpen); n.PodsAway = o.Float("launch", 0); if (n.IsVehicle) n.Drive = new(o.Float("steer", 0), o.Float("bounce", 0), o.Float("roll", 0)); }
     if (interior || o.Flag("interior") || o.Text("interior") is "auto" && s.SupportsInterior) s.BuildInterior();
     return s;
 }
@@ -111,6 +118,8 @@ static object Plan(Options o)
 /// <summary>Finds the spot in a room with the best view of it: as far back as possible, nothing in the face.</summary>
 static (Vector3 eye, Vector3 at) StandIn(Room r, InteriorModel m, Renderer rd)
 {
+    // Vehicles have seats, not floors to stand on: sit down behind the front row
+    if (m.IsVehicle) { var front = m.Slots.Where(q => q.Kind.EndsWith("_seat")).MaxBy(q => q.Position.Z)!.Position; var sit = new Vector3(0, front.Y + InteriorModel.SeatedEye, front.Z - .2f); return (sit, sit + new Vector3(0, -.16f, 1)); }
     var walker = new Walker(m); var best = (score: -1f, eye: r.Box.Centre, at: r.Box.Centre + Vector3.UnitZ); float eyeY = r.Floor + 1.62f;
     for (int i = 0; i < 9; i++) for (int j = 0; j < 9; j++)
     {
@@ -213,8 +222,8 @@ static object Check(Options o)
     bool inside = o.Flag("interior");
     var rows = recipes.Select(r =>
     {
-        var s = Family.Build(r); if (inside && s.SupportsInterior) s.BuildInterior(); var walk = s.Interior is { } im ? new Walker(im).Report() : null; var (lo, hi) = s.Bounds(); float back = new Renderer(s, 64).BackfaceRatio();
-        var big = s.Interior is { Named: true } n ? new Walker(n, n.Body).Report() : null; var dock = DockCheck.Run(s);
+        var s = Family.Build(r); if (inside && s.SupportsInterior) s.BuildInterior(); var walk = s.Interior is { IsVehicle: false } im ? new Walker(im).Report() : null; var (lo, hi) = s.Bounds(); float back = new Renderer(s, 64).BackfaceRatio();
+        var big = s.Interior is { Named: true, IsVehicle: false } n ? new Walker(n, n.Body).Report() : null; var dock = DockCheck.Run(s);
         bool finite = s.SubMeshes.All(m => m.Vertices.All(v => float.IsFinite(v.Position.LengthSquared()) && float.IsFinite(v.Normal.LengthSquared())));
         return new CheckRow(s.Name, r.Family, r.Class.ToString().ToLowerInvariant(), s.Mesh.TriangleCount, MathF.Round(back, 4), finite, back < .01f && finite && walk?.Ok != false && big?.Ok != false && dock?.Ok != false, walk, big, dock);
     }).ToList();

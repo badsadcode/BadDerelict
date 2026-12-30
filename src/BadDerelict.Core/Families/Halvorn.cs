@@ -20,12 +20,12 @@ public sealed partial class Halvorn : Family
     private static readonly string[] Classics = ["monolith", "overbite", "broadtail", "sponson", "ram"];
     private static string[] Warships => [.. Frames.Keys, .. Classics];
     private static readonly string[] Freighters = ["bulk", "lifter", "carousel"], Fighters = ["gunboat"];
-    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Warship => [.. Warships, Mothership], ShipClass.Freighter => [.. Freighters, Mothership], ShipClass.Fighter => Fighters, _ => [] };
+    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Warship => [.. Warships, Mothership], ShipClass.Freighter => [.. Freighters, Mothership], ShipClass.Fighter => Fighters, ShipClass.Vehicle => Vehicles, _ => [] };
 
     public override bool IsAssembled(string? design) => design != null && Frames.ContainsKey(design);
     public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Warship => [.. Frames.Keys], ShipClass.Freighter => Freighters, _ => Designs(c) };
 
-    public override ShipModel Build(ShipClass cls, ulong seed) => cls == ShipClass.Dropship ? Dropship(new(Key, cls, seed)) : BuildDesign(new(Key, cls, seed));
+    public override ShipModel Build(ShipClass cls, ulong seed) => cls is ShipClass.Dropship or ShipClass.Vehicle ? Build(new ShipRecipe(Key, cls, seed)) : BuildDesign(new(Key, cls, seed));
 
     protected override ShipModel BuildDesign(ShipRecipe recipe)
     {

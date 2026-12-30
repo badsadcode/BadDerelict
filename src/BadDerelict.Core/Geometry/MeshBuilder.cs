@@ -8,6 +8,8 @@ public enum Surf
     Hull, Accent, Dark, Metal, Mech, Glass, Window, Glow, GlowSoft, LightRed, LightGreen, LightWhite, Decal,
     // Interior roles. Clear is see-through glass; everything else is opaque.
     Wall, WallDark, Floor, Trim, Lamp, Screen, Fabric, Plant, Clear, GlowGrow, LightCase,
+    // Vehicles
+    Rubber,
 }
 
 public struct Vertex
@@ -183,15 +185,21 @@ public sealed class MeshBuilder
     public void Remove(Surf surf, Interiors.Box box) => _tris.RemoveAll(t => t.Surface == surf && box.Contains(t.A) && box.Contains(t.B) && box.Contains(t.C));
 
     /// <summary>True when a ray in ship space meets nothing up to the given distance. Brute force: for a handful of checks while building.</summary>
-    public bool IsClear(Vector3 o, Vector3 d, float max)
+    public bool IsClear(Vector3 o, Vector3 d, float max) => Reach(o, d, max, true) >= max;
+
+    /// <summary>How far a ray gets, at most <paramref name="max"/>.</summary>
+    /// <param name="any">Any hit will do, not only the nearest.</param>
+    /// <param name="glass">Whether clear panes stop it.</param>
+    public float Reach(Vector3 o, Vector3 d, float max, bool any = false, bool glass = true)
     {
         foreach (var t in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_tris))
         {
+            if (!glass && t.Surface == Surf.Clear) continue;
             var e1 = t.B - t.A; var e2 = t.C - t.A; var p = Vector3.Cross(d, e2); float det = Vector3.Dot(e1, p); if (MathF.Abs(det) < 1e-9f) continue;
             var s = o - t.A; float u = Vector3.Dot(s, p) / det; if (u < 0 || u > 1) continue; var q = Vector3.Cross(s, e1); float v = Vector3.Dot(d, q) / det; if (v < 0 || u + v > 1) continue;
-            float h = Vector3.Dot(e2, q) / det; if (h > 0 && h < max) return false;
+            float h = Vector3.Dot(e2, q) / det; if (h > 0 && h < max) { max = h; if (any) return h; }
         }
-        return true;
+        return max;
     }
 
     /// <summary>Resolves normals and UVs. <paramref name="texScale"/> is metres per texture tile.</summary>

@@ -40,6 +40,15 @@
           <ToggleButton x:Name="Ramp" Content="Lower ramp" Margin="0,6,0,0" />
           <ToggleButton x:Name="Launch" Content="Launch escape pods" Margin="0,6,0,0" />
 
+          <StackPanel x:Name="GearPart" Margin="0,10,0,0">
+            <ToggleButton x:Name="CarDoors" Content="Open doors" />
+            <ToggleButton x:Name="Roll" Content="Roll wheels" Margin="0,6,0,0" />
+            <TextBlock Classes="label" Text="Steering" />
+            <Slider x:Name="Steer" Minimum="-1" Maximum="1" TickFrequency="1" TickPlacement="BottomRight" AutomationProperties.Name="Steering" />
+            <TextBlock Classes="label" Text="Suspension" />
+            <Slider x:Name="Bounce" Minimum="-1" Maximum="1" TickFrequency="1" TickPlacement="BottomRight" AutomationProperties.Name="Suspension" />
+          </StackPanel>
+
           <StackPanel x:Name="PartsPart">
             <TextBlock Classes="label" Text="Built from" />
             <TextBlock x:Name="PartsList" Classes="muted" />

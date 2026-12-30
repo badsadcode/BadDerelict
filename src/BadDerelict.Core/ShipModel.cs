@@ -6,7 +6,7 @@ using BadDerelict.Core.Parts;
 
 namespace BadDerelict.Core;
 
-public enum ShipClass { Fighter, Freighter, Warship, Dropship }
+public enum ShipClass { Fighter, Freighter, Warship, Dropship, Vehicle }
 
 /// <summary>Named attachment point for the game: engines, guns, docking, lights. Direction points out of the ship.</summary>
 public sealed record Socket(string Kind, Vector3 Position, Vector3 Direction, float Size);
@@ -69,7 +69,7 @@ public sealed class ShipModel(ShipRecipe recipe, string name, Palette palette, f
         if (Interior != null) return Interior;
         if (InteriorPlan is null) throw new ArgumentException($"{Name} has no interior. Run 'badderelict list' to see which designs do; for assembled warships it depends on the seed, and 'badderelict survey' shows which.");
         if (_built != null) throw new InvalidOperationException("BuildInterior must be called before the exterior mesh is used.");
-        var plan = InteriorPlan(); new Interiors.RoomBuilder(this, plan, new Rng(Recipe.Seed).Fork("interior")).Build();
+        var plan = InteriorPlan(); if (!plan.IsVehicle) new Interiors.RoomBuilder(this, plan, new Rng(Recipe.Seed).Fork("interior")).Build();
         return Interior = plan;
     }
 
@@ -80,6 +80,8 @@ public sealed class ShipModel(ShipRecipe recipe, string name, Palette palette, f
     {
         Vector3 lo = new(float.MaxValue), hi = new(float.MinValue); // the hull always encloses the rooms
         foreach (var v in SubMeshes.SelectMany(s => s.Vertices)) { lo = Vector3.Min(lo, v.Position); hi = Vector3.Max(hi, v.Position); }
+        // Doors and wheels of a vehicle are not part of its hull
+        if (Interior is { IsVehicle: true } m) foreach (var v in m.Movers) { var (a, b) = v.Mesh.Extent(); lo = Vector3.Min(lo, a + v.Pivot); hi = Vector3.Max(hi, b + v.Pivot); }
         return (lo, hi);
     }
 

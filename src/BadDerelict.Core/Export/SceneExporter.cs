@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json.Nodes;
 using BadDerelict.Core.Geometry;
 using BadDerelict.Core.Interiors;
+using BadDerelict.Core.Vehicles;
 
 namespace BadDerelict.Core.Export;
 
@@ -9,6 +10,7 @@ namespace BadDerelict.Core.Export;
 /// Files for ships with named rooms. Node names are the contract with the game: they do not depend on the seed.
 /// ship > hull, sockets | rooms > room_x > markers and lights | movers > one node per moving part, placed at its pivot.
 /// Whatever an escape pod takes along hangs on its node: cabin with markers and lights, and hatch.
+/// On a vehicle, each wheel hangs on its hub and the hub on its suspension arm; what turns how far is in their extras.
 /// </summary>
 public static partial class GlbExporter
 {
@@ -23,7 +25,7 @@ public static partial class GlbExporter
         }
         var counts = new Dictionary<string, int>();
         var sockets = ship.Sockets.Select(s => Node($"socket_{s.Kind}_{counts[s.Kind] = counts.GetValueOrDefault(s.Kind) + 1}", s.Position, FromTo(s.Direction), extras: new() { ["kind"] = s.Kind, ["size"] = s.Size })).ToList();
-        int hull = Node("hull", mesh: ship.Mesh, tex: ship.TexScale); var rooms = new List<int>(); var aboard = m.Pods.ToDictionary(p => p.Shell, _ => new List<int>());
+        int hull = Node("hull", mesh: ship.Mesh, tex: ship.TexScale); var rooms = new List<int>(); var aboard = m.Movers.Select(v => v.Carrier).Concat(m.Pods.Select(p => p.Shell)).OfType<Mover>().Distinct().ToDictionary(v => v, _ => new List<int>());
         foreach (var r in m.Rooms)
         {
             var kids = new List<int>(); int k = 0;
@@ -36,7 +38,9 @@ public static partial class GlbExporter
             // The cabin of a pod hangs on the pod, but its contents keep their ship coordinates
             var pod = m.PodOf(r); (pod is null ? rooms : aboard[pod.Shell]).Add(Node($"room_{r.Name}", pod is null ? default : -pod.Shell.Pivot, mesh: r.Mesh, tex: InteriorModel.TexScale, extras: new() { ["kind"] = r.Kind, ["floor"] = r.Floor }, kids: kids));
         }
-        foreach (var v in m.Movers.Where(v => v.Carrier != null)) aboard[v.Carrier!].Add(Node(v.Name, v.Pivot - v.Carrier!.Pivot, mesh: v.Mesh, tex: InteriorModel.TexScale, extras: Motion(v)));
+        // The innermost first: a node has to name its children
+        static int Depth(Mover v) => v.Carrier is { } c ? Depth(c) + 1 : 0;
+        foreach (var v in m.Movers.Where(v => v.Carrier != null).OrderByDescending(Depth)) aboard[v.Carrier!].Add(Node(v.Name, v.Pivot - v.Carrier!.Pivot, mesh: v.Mesh, tex: InteriorModel.TexScale, extras: Motion(v), kids: aboard.GetValueOrDefault(v)));
         var movers = m.Movers.Where(v => v.Carrier is null).Select(v => Node(v.Name, v.Pivot, mesh: v.Mesh, tex: InteriorModel.TexScale, extras: Motion(v), kids: aboard.GetValueOrDefault(v))).ToList();
         int root = Node(ship.Name, extras: new() { ["crew"] = m.Crew }, kids: [hull, Node("sockets", kids: sockets), Node("rooms", kids: rooms), Node("movers", kids: movers)]);
         return g.Finish(new JsonArray(root));
@@ -44,6 +48,18 @@ public static partial class GlbExporter
         JsonObject Motion(Mover v)
         {
             var o = new JsonObject { ["kind"] = v.Kind, ["group"] = v.Group, ["rooms"] = new JsonArray([.. v.Rooms.Select(i => (JsonNode)m.Rooms[i].Name!)]) };
+            if (v.Wheel is { } w)
+            {
+                o["wheel"] = w.Name;
+                switch (v.Turns)
+                {
+                    case Turns.Suspension: o["axis"] = Arr(w.Axis.X, w.Axis.Y, w.Axis.Z); o["up"] = w.Up; o["down"] = w.Down; o["travel"] = w.Travel; break;
+                    case Turns.Hub: o["axis"] = Arr(0, 1, 0); o["steer"] = w.Steer; o["staysUpright"] = true; break;
+                    case Turns.Wheel: o["axis"] = Arr(1, 0, 0); o["radius"] = w.Radius; o["width"] = w.Width; break;
+                    case Turns.Damper: o["lookAt"] = v.Aim!.Name; break;
+                }
+                return o;
+            }
             if (v.Slide != default) o["slide"] = Arr(v.Slide.X, v.Slide.Y, v.Slide.Z); if (v.Angle != 0) { o["axis"] = Arr(v.Axis.X, v.Axis.Y, v.Axis.Z); o["angle"] = v.Angle; } if (v.Stops.Length > 0) o["stops"] = Arr(v.Stops); return o;
         }
     }
@@ -66,7 +82,7 @@ public static partial class GlbExporter
         float Off(Room r, Vector3 p) => Vector3.Distance(p, Vector3.Clamp(p, r.Box.Min, r.Box.Max));
         var kids = new List<int> { Node("collision_hull", shell.Mesh) };
         kids.AddRange(m.Solids.GroupBy(q => m.Rooms.MinBy(r => Off(r, q.Centre))!).OrderBy(q => q.Key.Id).Select(q => Node($"collision_room_{q.Key.Name}", Boxes(q))));
-        kids.AddRange(m.Movers.Select(v => Node("collision_" + v.Name, Boxes(v.Solids), v.Pivot)));
+        kids.AddRange(m.Movers.Where(v => v.Solids.Count > 0).Select(v => Node("collision_" + v.Name, Boxes(v.Solids), v.Pivot)));
         g.Nodes.Add((JsonNode)new JsonObject { ["name"] = "collision", ["children"] = Ints(kids) }); return g.Finish(new JsonArray(g.Nodes.Count - 1));
     }
 }

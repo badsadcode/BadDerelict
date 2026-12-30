@@ -14,9 +14,9 @@ namespace BadDerelict.Core.Families;
 public sealed partial class Kestrane
 {
     private const string Running = "runner", Dreading = "dreadnought";
-    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Freighter => [Running, Mothership], ShipClass.Warship => [Dreading, Mothership], _ => [] };
+    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Freighter => [Running, Mothership], ShipClass.Warship => [Dreading, Mothership], ShipClass.Vehicle => Vehicles, _ => [] };
     /// <summary>A plain seed still gives a runner or a dreadnought. The mothership has to be asked for.</summary>
-    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Freighter => [Running], ShipClass.Warship => [Dreading], _ => [] };
+    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Freighter => [Running], ShipClass.Warship => [Dreading], ShipClass.Vehicle => Vehicles, _ => [] };
     protected override ShipModel BuildDesign(ShipRecipe r) => r.Design != Mothership ? base.BuildDesign(r) : r.Class == ShipClass.Warship ? new Raptor(r).Build() : new Eyrie(r).Build();
 
     private class Eyrie(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("kestranepaint")).WithWalls(0x7C848C, 0x24282E, 0x5E1A1E), names ?? Christened, 13)

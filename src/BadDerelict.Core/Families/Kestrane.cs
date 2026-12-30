@@ -26,7 +26,7 @@ public sealed partial class Kestrane : Family
 
     public override ShipModel Build(ShipClass cls, ulong seed)
     {
-        if (cls == ShipClass.Dropship) return Dropship(new(Key, cls, seed));
+        if (cls is ShipClass.Dropship or ShipClass.Vehicle) return Build(new ShipRecipe(Key, cls, seed));
         var rng = new Rng(seed).Fork(Key + cls); var paint = Paint(new Rng(seed).Fork(Key + "paint")) /* per fleet, not per ship */;
         return cls switch { ShipClass.Fighter => Interceptor(seed, rng, paint), ShipClass.Freighter => Runner(seed, rng, paint), _ => Dreadnought(seed, rng, paint) };
     }

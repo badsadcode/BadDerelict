@@ -32,6 +32,7 @@ public sealed class Palette
             [Surf.Lamp] = new(new(.1f, .1f, .1f), 0, .4f, Emissive: new(3.6f, 3.15f, 2.6f)), [Surf.Screen] = new(new(.01f, .02f, .025f), 0, .15f, Emissive: new(.2f, .8f, .85f)),
             [Surf.Fabric] = new(new(.11f, .075f, .055f), 0, .9f), [Surf.Plant] = new(new(.05f, .16f, .035f), 0, .7f), [Surf.Clear] = new(new(.35f, .45f, .5f), 0, .05f, Alpha: .12f),
             [Surf.GlowGrow] = new(new(.1f, .1f, .1f), 0, .4f, Emissive: new(4.2f, 1.1f, 3.6f)), [Surf.LightCase] = new(new(.42f, .03f, .02f), 0, .35f), // red safety gear
+            [Surf.Rubber] = new(new(.022f, .021f, .021f), 0, .82f),
             [Surf.Decal] = new(new(.75f, .74f, .70f), 0, .6f, TexSet.Plating),
         };
     }

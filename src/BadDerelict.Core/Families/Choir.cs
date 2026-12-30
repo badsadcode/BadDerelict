@@ -26,7 +26,7 @@ public sealed partial class Choir : Family
 
     public override ShipModel Build(ShipClass cls, ulong seed)
     {
-        if (cls == ShipClass.Dropship) return Dropship(new(Key, cls, seed));
+        if (cls is ShipClass.Dropship or ShipClass.Vehicle) return Build(new ShipRecipe(Key, cls, seed));
         var rng = new Rng(seed).Fork(Key + cls); var paint = Paint(new Rng(seed).Fork(Key + "paint")) /* per fleet, not per ship */;
         return cls switch { ShipClass.Fighter => Seraph(seed, rng, paint), ShipClass.Freighter => Bearer(seed, rng, paint), _ => Cathedral(seed, rng, paint) };
     }

@@ -187,7 +187,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     {
         // Lamps in an escape pod fly with it
         var room = piece.Lighting; var pod = piece.Mover?.Carrier ?? (piece.Mover is { Kind: "escape_pod" } m ? m : null); var by = pod is null ? default : pose(pod).Translation - pod.Pivot;
-        Set(objects, "uIndoors", room is null ? 0 : 1); Set(objects, "uLampCount", room?.Lamps.Count ?? 0); if (room is null) return;
+        Set(objects, "uIndoors", room is null or { Daylight: true } ? 0 : 1); Set(objects, "uLampCount", room?.Lamps.Count ?? 0); if (room is null) return;
         Set(objects, "uAmbient", room.Ambient); int n = room.Lamps.Count; if (n == 0) return;
         Span<Vector4> at = stackalloc Vector4[n], color = stackalloc Vector4[n];
         for (int i = 0; i < n; i++) { var l = room.Lamps[i]; at[i] = new(l.Position + by, l.Range); color[i] = new(l.Color * l.Intensity * (l.Flickers ? Flicker(time + l.Position.X * 3.7f + l.Position.Z) : 1), 0); }

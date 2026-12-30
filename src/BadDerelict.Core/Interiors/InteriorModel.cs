@@ -1,5 +1,6 @@
 using System.Numerics;
 using BadDerelict.Core.Geometry;
+using BadDerelict.Core.Vehicles;
 
 namespace BadDerelict.Core.Interiors;
 
@@ -131,7 +132,7 @@ public sealed record Lift(int Room, Box Shaft, float[] Stops);
 public sealed class Mover(string name, string kind, string group, Vector3 pivot)
 {
     public string Name { get; } = name;
-    /// <summary>door, hangar_door, lift_car, ramp, escape_pod for its shell, or craft for the hull of a parked one.</summary>
+    /// <summary>suspension, hub, wheel or damper on vehicles; door, hangar_door, lift_car, ramp, escape_pod for its shell, or craft for the hull of a parked one.</summary>
     public string Kind { get; } = kind;
     /// <summary>Leaves that open together share this.</summary>
     public string Group { get; } = group;
@@ -139,6 +140,11 @@ public sealed class Mover(string name, string kind, string group, Vector3 pivot)
     public int[] Rooms { get; init; } = [];
     /// <summary>Another moving part that takes this one along. An escape pod carries its hatch.</summary>
     public Mover? Carrier { get; init; }
+    public Turns Turns { get; init; }
+    /// <summary>The wheel this part belongs to.</summary>
+    public Wheel? Wheel { get; init; }
+    /// <summary>What a damper points at.</summary>
+    public Mover? Aim { get; internal set; }
     /// <summary>Offset when open.</summary>
     public Vector3 Slide { get; init; }
     public Vector3 Axis { get; init; }
@@ -175,7 +181,12 @@ public sealed class InteriorModel
     /// How many people the ship is laid out for. Zero for ships that are only scenery. A crewed ship has named rooms and markers,
     /// guaranteed stations for everybody, and doors and lifts that move.
     /// </summary>
-    public int Crew { get; init; }
+    public int Crew { get; internal set; }
+    /// <summary>Stands on wheels. It has seats to get into instead of rooms to walk through, and <see cref="RoomBuilder"/> has no part in it.</summary>
+    public bool IsVehicle => Wheels.Count > 0;
+    public List<Wheel> Wheels { get; } = [];
+    /// <summary>Eyes of somebody sitting, above the marker of the seat.</summary>
+    public const float SeatedEye = .74f;
     public bool Named => Crew > 0;
     public Body Body { get; init; } = Body.Person;
     public List<Mover> Movers { get; } = [];
@@ -187,8 +198,22 @@ public sealed class InteriorModel
     public float OpenOf(Mover v) => v.Kind switch { "door" => DoorsOpen, "hangar_door" => GateOpen, "ramp" => RampsOpen, "escape_pod" => PodsAway, _ => 0 };
     /// <summary>For previews: how far escape pods have flown, 0 to 1.</summary>
     public float PodsAway { get; set; }
+    /// <summary>For previews: how the running gear stands.</summary>
+    public Drive Drive { get; set; }
     /// <summary>For previews: where a part stands.</summary>
-    public Matrix4x4 PoseOf(Mover v) => v.Pose(OpenOf(v)) * Matrix4x4.CreateTranslation(v.Carrier is { } c ? c.Slide * OpenOf(c) : default);
+    public Matrix4x4 PoseOf(Mover v) => PoseOf(v, OpenOf, Drive);
+    /// <summary>Where a part stands, with everything that carries it. Zero for all is how it was modelled.</summary>
+    public static Matrix4x4 PoseOf(Mover v, Func<Mover, float> open, Drive drive)
+    {
+        Matrix4x4 On(Mover p, Matrix4x4 own) => p.Carrier is { } c ? own * Matrix4x4.CreateTranslation(-c.Pivot) * PoseOf(c, open, drive) : own;
+        var at = Matrix4x4.CreateTranslation(v.Pivot); static Matrix4x4 Turn(Vector3 axis, float degrees) => degrees == 0 ? Matrix4x4.Identity : Matrix4x4.CreateFromAxisAngle(axis, degrees * MathF.PI / 180);
+        if (v is { Turns: Turns.Damper, Aim: { } aim })
+        {
+            Vector3 here = On(v, at).Translation, there = On(aim, Matrix4x4.CreateTranslation(aim.Pivot)).Translation, was = Vector3.Normalize(aim.Pivot - v.Pivot), now = Vector3.Normalize(there - here), axis = Vector3.Cross(was, now); float s = axis.Length();
+            return (s < 1e-6f ? Matrix4x4.Identity : Matrix4x4.CreateFromAxisAngle(axis / s, MathF.Atan2(s, Vector3.Dot(was, now)))) * Matrix4x4.CreateTranslation(here);
+        }
+        return On(v, v.Wheel is not { } w ? v.Pose(open(v)) : v.Turns switch { Turns.Suspension => Turn(w.Axis, w.Swing(drive)) * at, Turns.Hub => Turn(Vector3.UnitY, w.Steer * drive.Steer) * Turn(w.Axis, -w.Swing(drive)) * at, _ => Turn(Vector3.UnitX, drive.Distance / w.Radius * 180 / MathF.PI) * at });
+    }
 
     public List<Room> Rooms { get; } = [];
     public List<Door> Doors { get; } = [];

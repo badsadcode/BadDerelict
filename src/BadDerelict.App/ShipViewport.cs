@@ -55,11 +55,14 @@ public sealed class ShipViewport : OpenGlControlBase, ICustomHitTest
     public void StepIn(Room? room = null)
     {
         if (Explorer is not { } who || Scene?.Ship.Interior is not { } m) return;
-        var facing = room is null ? m.StartFacing : who.Visit(room) ?? m.StartFacing;
-        yaw = MathF.Atan2(-facing.X, -facing.Z); pitch = .05f;
+        Face(room is null ? who.Facing ?? m.StartFacing : who.Visit(room) ?? m.StartFacing); who.Facing = null;
         if (!Inside) { Inside = true; exposure = ExposureHere(); InsideChanged?.Invoke(); }
         Focus(); RequestNextFrameRendering();
     }
+
+    private void Face(Vector3 way) { yaw = MathF.Atan2(-way.X, -way.Z); pitch = Explorer?.Seat is null ? .05f : .14f; }
+    /// <summary>Straight into the driver's seat of a vehicle.</summary>
+    public void SitDown() { if (Explorer is null || Scene?.Ship.Interior?.IsVehicle != true) return; Explorer.Sit(); StepIn(); }
 
     public void StepOut()
     {
@@ -71,6 +74,10 @@ public sealed class ShipViewport : OpenGlControlBase, ICustomHitTest
 
     public bool RampLowered { get => Explorer?.RampWanted ?? false; set { if (Explorer is null) return; Explorer.RampWanted = value; RequestNextFrameRendering(); } }
     public bool PodsLaunched { get => Explorer?.PodsWanted ?? false; set { if (Explorer is null) return; Explorer.PodsWanted = value; RequestNextFrameRendering(); } }
+
+    public bool DoorsOpen { set { if (Explorer is null) return; Explorer.DoorsWanted = value; RequestNextFrameRendering(); } }
+    public bool Rolling { set { if (Explorer is null) return; Explorer.Rolling = value; RequestNextFrameRendering(); } }
+    public Core.Vehicles.Drive Drive { get => Explorer?.DriveWanted ?? default; set { if (Explorer is null) return; Explorer.DriveWanted = value; RequestNextFrameRendering(); } }
 
     private void Look(bool on)
     {
@@ -93,13 +100,14 @@ public sealed class ShipViewport : OpenGlControlBase, ICustomHitTest
         if (Inside && move != default) Explorer!.Walk(move * seconds * (Down(Key.LeftShift, Key.RightShift) ? RunPace : WalkPace));
         else if (move != default && Scene is { } s) target = Vector3.Clamp(target + new Vector3(move.X, 0, move.Y) * seconds * distance * .5f, s.Centre - new Vector3(s.Radius), s.Centre + new Vector3(s.Radius));
         if (Explorer?.BigPartsMoving == true) renderer?.ShadowsChanged();
-        Explorer?.Advance(seconds);
+        if (Explorer != null) Explorer.Present = Inside; Explorer?.Advance(seconds); if (Inside && Explorer!.Facing is { } way) { Face(way); Explorer.Facing = null; }
         if (Inside) exposure = float.Lerp(exposure, ExposureHere(), 1 - MathF.Exp(-seconds * 2.5f));
     }
 
     /// <summary>Eyes adapt to the room they are in.</summary>
     private float ExposureHere()
     {
+        if (Scene?.Ship.Interior is { IsVehicle: true }) return Explorer?.Seat is null ? View.Outdoors : 1.5f;
         if (Explorer?.Room is not { } r || Scene?.Ship.Interior is not { } m) return exposure;
         if (!rooms.TryGetValue(r, out var light)) rooms.Add(r, light = new RoomLighting(m, [r])); return light.Exposure;
     }
@@ -110,8 +118,7 @@ public sealed class ShipViewport : OpenGlControlBase, ICustomHitTest
     private void Tell()
     {
         if (!Inside) return;
-        string? ride = Explorer!.Ride is { } r ? $"{r.What}:  {string.Join("    ", new[] { r.Up ? "E  up" : null, r.Down ? "Q  down" : null }.OfType<string>())}" : null;
-        var now = (Explorer.Room?.Kind, ride); if (now == told) return;
+        var now = (Explorer!.Seat is { } s ? s.Kind == "driver_seat" ? "driver's seat" : "passenger seat" : Explorer.Room?.Kind, ride: Explorer.Hint); if (now == told) return;
         told = now; Dispatcher.UIThread.Post(() => PlaceChanged?.Invoke(now.Item1, now.ride));
     }
 
@@ -132,7 +139,7 @@ public sealed class ShipViewport : OpenGlControlBase, ICustomHitTest
         {
             if (upload) { renderer.Upload(Scene); upload = false; }
             Advance(seconds); Tell();
-            var view = Inside ? new View((uint)framebuffer, width, height, Explorer!.Eye, Ahead, WalkAngle, .05f, exposure) { Indoors = true, Blackout = Explorer.Blackout }
+            var view = Inside ? new View((uint)framebuffer, width, height, Explorer!.Eye, Ahead, WalkAngle, .05f, exposure) { Indoors = Explorer.Room != null, Blackout = Explorer.Blackout }
                 : new View((uint)framebuffer, width, height, target - Ahead * distance, Ahead, OrbitAngle, MathF.Max(.1f, distance * .01f));
             var begun = clock.Elapsed; renderer.Render(view with { Time = (float)now.TotalSeconds }, v => Explorer?.PoseOf(v) ?? v.Pose(0));
             if (shot != null && settled > 20) { renderer.Finish(); drawing += (clock.Elapsed - begun).TotalMilliseconds; }

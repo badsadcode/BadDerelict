@@ -4,7 +4,7 @@ Procedural spaceships for games, from *Bad Ideas Works*. Engine-agnostic, writte
 
 ![Halvorn monolith](docs/hero.jpg)
 
-**Status: hulls, assembled warships, interiors for some of them, and a window to look at ships and walk inside.** The editor, stations and derelicts come next.
+**Status: hulls, assembled warships, interiors for some of them, wheeled vehicles, and a window to look at all of it and walk inside.** The editor, stations and derelicts come next.
 
 ## Look and walk around
 
@@ -21,9 +21,9 @@ Pick a shipyard, class, design and seed on the left. Ships with rooms can be wal
 | | Outside | Inside |
 |---|---|---|
 | Mouse | Drag to turn, right-drag to move, wheel to zoom, double-click to centre | Click to look around, Esc to free the pointer |
-| Keys | Page Up and Page Down for the previous and next seed | WASD to walk, Shift to run, E and Q for lifts and ladders, Esc to leave |
+| Keys | Page Up and Page Down for the previous and next seed | WASD to walk, Shift to run, E and Q for lifts and ladders, Esc to leave. At a [vehicle](#vehicles): E to get in and out, Q for the next seat |
 
-It starts with the ship given by `--family`, `--class`, `--design`, `--seed` and `--parts`, which work as on the command line. `--walk` starts inside, `--walk bridge` in a certain room, `--gate` opens the hangar doors, `--ramp` lowers a dropship's ramp, `--dropship` and `--pods` add [small craft](#dropships-and-escape-pods) to a mothership, and `--launch` sends her pods off. `--shot file.png` saves the picture and quits.
+It starts with the ship given by `--family`, `--class`, `--design`, `--seed` and `--parts`, which work as on the command line. `--walk` starts inside, `--walk bridge` in a certain room, `--gate` opens the hangar doors, `--ramp` lowers a dropship's ramp, `--dropship` and `--pods` add [small craft](#dropships-and-escape-pods) to a mothership, and `--launch` sends her pods off. For vehicles, `--doors` opens the doors, `--steer` and `--bounce` (-1 to 1) move the wheels, and `--walk seat` sits down at the wheel. `--shot file.png` saves the picture and quits.
 
 ## Command line
 
@@ -59,6 +59,7 @@ Without an interior, windows are framed glowing panels. With one, many of them b
 | Overtime | `--family grubb --class freighter` | Small crew. Two decks in the head, a tower with captain and bridge, and a long tube through the truss to the reactor |
 | Mothership | `--design mothership` with `--class freighter` or `--class warship` and any `--family` | Home for a crew of up to eight, with a dropship hangar. Built to be played in: see [below](#mothership) |
 | Dropships | `--class dropship` with any `--family` | Cockpit, a troop bay with eight seats and a ramp to walk out on: see [below](#dropships-and-escape-pods) |
+| Vehicles | `--class vehicle` with any `--family` | A cabin with seats, controls and doors: see [below](#vehicles) |
 | Overdue Inspection | `--family halvorn --design bulk` | Three crew decks over cargo halls ([rooms](docs/interior.jpg), [from outside](docs/look-in.jpg)) |
 | Bill of Lading | `--family halvorn --design lifter` | Crew in the nose, reactor in the stern, a cargo passage between them |
 | Assembled warships | `--family halvorn --class warship` | Hangar, engine room, two or three crew decks and a bridge, on hulls big enough to hold them: roughly one seed in four. `survey` lists which |
@@ -238,6 +239,69 @@ A game can also leave `--dropship` out and place an exported dropship on `hangar
 
 Each pod is one node, `escape_pod_1` to `_4`. Its cabin, seats, lamp and hatch hang on that node, so moving it moves everything; `extras.slide` is the way out, which is kept free of the ship's own parts. The berth and the ship's own door stay behind. In the app you can launch the pods, also while you sit in one.
 
+## Vehicles
+
+![Scout, rover and hauler from Grubb, Kestrane, Choir and Halvorn](docs/vehicles.jpg)
+
+```bash
+dotnet run -c Release --project src/BadDerelict.Cli -- generate --family grubb --class vehicle --design rover --seed 3
+```
+
+Every yard builds three kinds of wheeled vehicle, each small enough for the default hangar. Without `--design` the seed picks the kind.
+
+| `--design` | What it is |
+|---|---|
+| `scout` | Light, two seats, four wheels |
+| `rover` | A long cabin with seats and lockers, four or six wheels |
+| `hauler` | A cab in front of a load, six or eight wheels |
+
+![Doors open, wheels turned, and the view out of a cabin](docs/vehicles-open.jpg)
+
+Doors, hatches and tailgates open, and wheels steer, roll and move on their suspension. All of these are nodes of their own, modelled shut and at rest, standing at y = 0 with +Z ahead. As with ships, the files carry the data and the game does the driving. Angles are in degrees.
+
+| Node | `extras` |
+|---|---|
+| `door_left`, `door_right`, `canopy`, `tailgate` | `axis` and `angle` when open |
+| `suspension_1_left`, `suspension_1_left_upper` | `axis`, `up` and `down`: how far the arm swings when the wheel is pushed up or hangs free. `travel` is the height of that in metres |
+| `hub_1_left`, a child of the arm | `steer`: full lock to the left, negative for rear wheels that steer the other way, 0 for wheels that do not. `staysUpright` says to turn it back by the angle of its arm |
+| `wheel_1_left`, a child of the hub | `radius` and `width`. Rolls about X |
+| `damper_1_left_top`, `damper_1_left_foot` | `lookAt`: the other half, which it always points at |
+
+Axles are numbered from the front. The `.json` lists the `wheels` with position, radius, steering lock and travel, ready for a physics engine. Markers include `cabin_driver_seat_1`, `cabin_passenger_seat_1` and up, and an `entry_...` on the ground in front of each door. The files are the same five as for a mothership.
+
+In pictures, `--doors 1`, `--steer`, `--bounce` (both -1 to 1) and `--roll METRES` move the parts, and `--room cabin` looks out from inside. In the app you can walk up to a vehicle, get in and try every seat, and there are controls for doors, steering and suspension. You cannot drive there.
+
+`--parts` pins what the seed would choose:
+
+| Yard | Slot | Options |
+|---|---|---|
+| Grubb | `nose` | `winch`, `bullbar`, `grille` |
+| | `roof` | scout `rack`, `lamps`, `bare`; rover `rack`, `dish`, `tanks`; hauler `gun`, `rack`, `lamps` |
+| | `tail` | scout `bed`, `spare`, `engine`; rover `lockers`, `spare`, `ladder` |
+| | `load` | hauler `tanks`, `container`, `crane`, `flatbed` |
+| | `tyres` | `lugs`, `blocks`, `chains` |
+| | `doors` | `front`, `suicide`, `gull` (not on the hauler) |
+| Kestrane | `nose` | `splitter`, `tusks`, `guns` |
+| | `roof` | scout `scoop`, `lamps`, `bare`; rover also `turret`; hauler `turret`, `scoop`, `lamps` |
+| | `tail` | scout `thruster`, `wing`, `cage`; rover `wing`, `cells`, `fins` |
+| | `load` | hauler `missiles`, `cells`, `racks` |
+| | `tyres` | `chevrons`, `blocks`, `chains` |
+| | `doors` | `scissor`, `gull`, `suicide` |
+| Choir | `brow` | `antennae`, `mandibles`, `crest` |
+| | `tail` | scout and rover `star`, `wings`, `spines` |
+| | `legs` | rover `arms`, `wishes` |
+| | `load` | hauler `cradle`, `jars`, `garden` |
+| | `rings` | `ripples`, `chevrons`, `blocks` |
+| | `doors` | scout `lid`, `gull`, `scissor`; others `gull`, `scissor`, `front` |
+| Halvorn | `nose` | `wedge`, `ram`, `plates` |
+| | `roof` | `gun`, `hatch`, `periscopes`; rover also `dish` |
+| | `tail` | scout `boxes`, `spare`, `launchers` |
+| | `flank` | rover `boxes`, `skirts`, `cages` |
+| | `load` | hauler `turret`, `mortars`, `vault`, `tanks` |
+| | `tyres` | `plates`, `blocks`, `lugs` |
+| | `doors` | `front`, `suicide` |
+| All | `axles` | rover `four`, `six`; hauler `six`, `eight` |
+
 ## The shipyards
 
 ![Halvorn layouts](docs/halvorn.jpg)
@@ -251,7 +315,7 @@ Each pod is one node, `escape_pod_1` to `_4`. Its cabin, seats, lamp and hatch h
 | `choir` | The Luminal Choir | Grown, not built. Some parts float. |
 | `halvorn` | Halvorn Deep Yards | Armour slabs over exposed machinery. Heavy, tired, enormous. |
 
-Each builds a `fighter`, `freighter`, `warship` and [`dropship`](#dropships-and-escape-pods). Halvorn warships are assembled by the seed (below). Everywhere else the seed varies proportions, detailing, equipment and fleet paint on a fixed design, or picks between a few.
+Each builds a `fighter`, `freighter`, `warship`, [`dropship`](#dropships-and-escape-pods) and [`vehicle`](#vehicles). Halvorn warships are assembled by the seed (below). Everywhere else the seed varies proportions, detailing, equipment and fleet paint on a fixed design, or picks between a few.
 
 ### Assembled warships
 
@@ -304,8 +368,9 @@ dotnet run -c Release --project src/BadDerelict.Cli -- lineup --family halvorn -
 | `Core/Geometry` | Mesh builder, solids, sweeps, deterministic RNG |
 | `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays, vents and exposed guts |
 | `Core/Parts` | Engines, turrets, windows, machinery |
-| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined. The motherships work the same way: `MothershipYard` holds what they share, `GrubbMothership`, `KestraneMothership`, `ChoirMothership` and `HalvornMothership` the hulls. Their armed versions are in `GrubbWarship` and so on, with the weapons in `MothershipArms`. `DropshipYard` and `GrubbDropship` and so on do the same for dropships |
+| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined. The motherships work the same way: `MothershipYard` holds what they share, `GrubbMothership`, `KestraneMothership`, `ChoirMothership` and `HalvornMothership` the hulls. Their armed versions are in `GrubbWarship` and so on, with the weapons in `MothershipArms`. `DropshipYard` and `GrubbDropship` and so on do the same for dropships, and `VehicleYard` with `GrubbVehicle` and so on for vehicles |
 | `Core/Interiors` | `Planner` is the vocabulary for placing rooms, `Layouts` has one method per kind of ship, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot. The mothership has its own `MothershipLayout`, `CrewedRooms` (stations that must exist), `MovingParts` and `DockCheck` Dropships have `DropshipLayout`, `Visitor` parks one in a hangar, and `EscapePods` holds everything about pods |
+| `Core/Vehicles` | `BodyShell` makes a hull with doors, windows and a lining, `RunningGear` the wheels, arms and dampers, `Wheel` is their data |
 | `Core/Materials` | Palettes and procedural textures |
 | `Core/Export` | glTF, JSON, PNG |
 | `Render` | CPU path tracer used for previews and geometry checks |

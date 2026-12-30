@@ -24,7 +24,8 @@ public class DesignTests
         Assert.True(new Renderer(s, 16).BackfaceRatio(15000) < .01f, $"inside-out faces, seed {seed}");
         Assert.Contains(s.Sockets, k => k.Kind == "engine");
         foreach (var o in s.Openings.Where(o => o.Deck >= 0)) Assert.InRange(o.Position.Y, s.Decks[o.Deck].FloorY, s.Decks[o.Deck].FloorY + s.Decks[o.Deck].Headroom);
-        if (cls != ShipClass.Fighter) Assert.NotEmpty(s.Openings);
+        // Fighters have no decks, and the windows of vehicles are cut by BodyShell and checked in VehicleTests
+        if (cls is not (ShipClass.Fighter or ShipClass.Vehicle)) Assert.NotEmpty(s.Openings);
     });
 
     [Theory, MemberData(nameof(All))]
