@@ -15,6 +15,11 @@ public sealed partial class Halvorn
 {
     private class Bastion(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("halvornpaint")).WithWalls(0x8A8F94, 0x33373C, 0x3C4650), names ?? Christened, 15)
     {
+        protected override PodShape PodShape => new(PodShape.Octagon(1.48f, .47f), [(2.36f, .9f), (2.6f, .9f), (2.6f, .72f), (2.85f, .6f)], false, b =>
+        {
+            foreach (float s in new[] { -1f, 1f }) { b.Beam(Surf.Hull, V(s * 1.46f, 0, 1.68f), V(s * 1.46f, 0, 2.3f), .12f, 1.5f, .05f); b.Beam(Surf.Hull, V(0, s * 1.46f, 1.68f), V(0, s * 1.46f, 2.3f), 1.5f, .12f, .05f); foreach (float y in new[] { -.55f, .55f }) b.Cylinder(Surf.Dark, V(s * 1.0f, y, 2.6f), V(s * 1.0f, y, 2.68f), .09f, 10); }
+        });
+
         private static readonly string[] Christened =
         [
             "Load Bearing", "Previous Tenants", "Standing Order", "Thick Skin", "House Rules", "No Vacancies", "Solid Objection", "Permanent Address", "Weather Permitting", "Second Opinion", "Quiet Hours", "Structural Concerns",
@@ -123,7 +128,7 @@ public sealed partial class Halvorn
                 default:
                 {
                     float up = r.Range(3, 5.2f), x = MathF.Max(w + .4f, p.Tower + 5.6f), a = back - r.Range(1, 5), e = front + (p.ToBow ? r.Range(1, 6) : 1);
-                    b.Both(() => b.At(V(x + .6f, roof, 0), () => { float m = (a + e) / 2 + 3; foreach (var (z0, z1, k) in new[] { (a, m - .7f, 1f), (m, e, .82f) }) Slab("shoulder" + z0, .12f, Surf.Hull, [z0, .9f, up * k, 1.9f, up * k - 1, 2.2f, -.9f, 1.2f, -1.1f], [z1 - 2.5f, .9f, up * k, 1.9f, up * k - 1, 2.2f, -.9f, 1.2f, -1.1f], [z1, .7f, up * k - 1.6f, 1.5f, up * k - 2.3f, 1.8f, -.8f, 1.1f, -1]); }));
+                    float lift = ship.Recipe.WithPods ? .5f : 0; b.Both(() => b.At(V(x + .6f, roof + lift, 0), () => { float m = (a + e) / 2 + 3; foreach (var (z0, z1, k) in new[] { (a, m - .7f, 1f), (m, e, .82f) }) Slab("shoulder" + z0, .12f, Surf.Hull, [z0, .9f, up * k, 1.9f, up * k - 1, 2.2f, -.9f, 1.2f, -1.1f], [z1 - 2.5f, .9f, up * k, 1.9f, up * k - 1, 2.2f, -.9f, 1.2f, -1.1f], [z1, .7f, up * k - 1.6f, 1.5f, up * k - 2.3f, 1.8f, -.8f, 1.1f, -1]); }));
                     if (Fine) b.At(V(0, roof - .6f, (back - 10.6f) / 2), () => Greebles.Patch(b, rng.Fork("trench"), w * 1.5f, 9, 1.7f)); break;
                 }
             }

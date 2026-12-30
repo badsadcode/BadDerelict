@@ -29,7 +29,7 @@ public static class DockCheck
         bool fits = Free(way); float beside = fits ? Room(g => new(way.Min - side * g, way.Max + side * g)) : 0, above = fits ? Room(g => new(way.Min, way.Max + new Vector3(0, g, 0))) : 0;
         bool ramp = !m.Solids.Any(s => s.Max.Y > dock.Ramp.Min.Y + .05f && s.Overlaps(dock.Ramp, .01f));
         // The dock marker itself is under the craft now
-        bool walk = new[] { Body.Person, m.Body }.All(b => new Walker(m, b, [dock.Craft()]).Report() is { Leaks: 0, Unreachable.Count: 0, StairsOnlyUnreachable.Count: 0 } w && w.UnreachableSlots.All(q => q.StartsWith("dock ")));
+        bool walk = new[] { Body.Person, m.Body }.All(b => new Walker(m, b, m.DockTaken ? [] : [dock.Craft()]).Report() is { Leaks: 0, Unreachable.Count: 0, StairsOnlyUnreachable.Count: 0 } w && w.UnreachableSlots.All(q => q.StartsWith("dock ")));
         var feet = new Walker(m, m.Body); Vector3? Spot(string kind) => m.Slots.Where(s => s.Kind == kind).Select(s => (Vector3?)s.Position).FirstOrDefault();
         float? Way(string a, string b) => Spot(a) is { } p && Spot(b) is { } q && feet.Distance(p, q) is { } d ? MathF.Round(d, 1) : null; float? up = Way("star_map_place", "locker"), on = Way("locker", "ramp");
         return new(fits && beside >= Margin && above >= Margin && ramp && walk && up != null && on != null, beside, above, ramp, walk, up, on);

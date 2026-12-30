@@ -35,7 +35,8 @@ public sealed partial class Planner
     /// Every room below exists on every seed; the seed mirrors the plan, turns the hangar and stretches what does not matter.
     /// </summary>
     /// <param name="gate">Where the hangar's outer skin is, along the gate's direction.</param>
-    public InteriorModel Mothership(MothershipPlan p, Hull house, Hull tower, float gate, int crew = 8)
+    /// <param name="pods">Shape of the escape pods; null for a ship without any.</param>
+    public InteriorModel Mothership(MothershipPlan p, Hull house, Hull tower, float gate, PodShape? pods = null, int crew = 8)
     {
         m = new() { Crew = crew, Body = Body.Bulky }; const float low = MothershipPlan.Low, h = MothershipPlan.Level, aft = MothershipPlan.Aft, sh = 1.6f, inX = sh + Gap, dw = 1.4f, dh = 2.4f, row = -8.6f, cross = row - Gap - 2.4f; float s = p.Side, H = p.House, mid = low + Pitch, top = low + 2 * Pitch, T = p.Tower;
         Door Pass(Room a, Room b, float x, float z, Vector3 n, float w = dw, bool leaf = true) => Connect(a, b, new(x, MathF.Max(a.Floor, b.Floor), z), n, w, dh, leaf);
@@ -69,6 +70,8 @@ public sealed partial class Planner
         // Windows are planned rather than found, so every level of detail has the same ones
         foreach (var (r, zs) in new[] { (mess, new[] { -5.9f, -3.2f }), (lounge, [-5.9f, -3.2f]), (bunks, [-18.2f, -14.4f]), (shop, [-4.4f]), (wash, [-13]) }) foreach (float z in zs) Port(r, house, z, 1.7f);
         foreach (var r in new[] { lobby, cabin }) Port(r, tower, -4.4f, 1.8f); foreach (float x in new[] { -1f, 1f }) foreach (float z in new[] { .3f, .62f }) Port(bridge, tower, p.Bridge * z, 1.9f, x);
+
+        if (pods != null) Pods(pods, house, lower, upper);
 
         // The dock
         var n = p.Gate; var floor = hangar.Box.Centre with { Y = low }; var g = floor + n * ((MothershipPlan.RampRoom - MothershipPlan.Nose) / 2); var side = Vector3.Cross(Vector3.UnitY, n); var tail = g - n * p.Craft.Z / 2;

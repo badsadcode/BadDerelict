@@ -35,11 +35,18 @@ Render options
   --yaw 38 --pitch 18 --zoom 1 --width 1600 --height 900 --samples 48 --ortho
   --room ID|KIND                            stand inside a room (implies --interior, --look space)
   --eye x,y,z --at x,y,z --fov 74           stand anywhere and look at a point
-  --doors 1 --gate 1                        mothership: open the doors, open the hangar (0 to 1)
+  --doors 1 --gate 1 --ramp 1               mothership and dropship: open the doors, open the hangar, lower the ramp (0 to 1)
 
 Mothership (--design mothership with --class freighter, or warship for the armed one; any --family)
   Always has its rooms. 'generate' also writes _lod1, _lod2 and _collision files; 'check' also walks a broad game
   character through it and flies the craft out. --parts craft=13x9.4x4.4 sets the craft: length x width x height
+
+  --dropship        mothership: park a dropship of the same yard and seed in the hangar, ramp down
+  --pods            mothership: four escape pods with four seats each; --launch 0 to 1 shows them on their way
+
+Dropship (--class dropship; any --family)
+  Seats eight, 13 x 9.4 x 4.4 m, with a cockpit, a troop bay and a tail ramp. Place it on a mothership's hangar_dock_1
+  marker and it stands on the floor there, nose to the gate
 
 Results are printed to stdout as JSON; errors go to stderr with exit code 1.
 """;
@@ -69,8 +76,8 @@ catch (Exception e) when (e is ArgumentException or FormatException or IOExcepti
 
 static ShipModel Ship(Options o, bool interior = false)
 {
-    var s = Family.Build(new(o.Text("family") ?? throw new ArgumentException("--family is required"), o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"), o.Text("parts")));
-    if (s.Interior is { Named: true } n) { n.DoorsOpen = o.Float("doors", 0); n.GateOpen = o.Float("gate", 0); }
+    var s = Family.Build(new(o.Text("family") ?? throw new ArgumentException("--family is required"), o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"), o.Text("parts")) { WithDropship = o.Flag("dropship"), WithPods = o.Flag("pods") });
+    if (s.Interior is { Named: true } n) { n.DoorsOpen = o.Float("doors", 0); n.GateOpen = o.Float("gate", 0); n.RampsOpen = o.Float("ramp", n.RampsOpen); n.PodsAway = o.Float("launch", 0); }
     if (interior || o.Flag("interior") || o.Text("interior") is "auto" && s.SupportsInterior) s.BuildInterior();
     return s;
 }
@@ -124,7 +131,7 @@ static (Vector3 eye, Vector3 at) StandIn(Room r, InteriorModel m, Renderer rd)
     static float Exit(Box b, Vector3 p, Vector3 d) { float t = 99; for (int i = 0; i < 3; i++) if (MathF.Abs(d[i]) > 1e-5f) t = MathF.Min(t, ((d[i] > 0 ? b.Max[i] : b.Min[i]) - p[i]) / d[i]); return t; }
 }
 
-static string Slug(ShipModel s) => $"{s.Recipe.Family}-{s.Recipe.Class.ToString().ToLowerInvariant()}-{(s.Recipe.Design is { } d ? d + "-" : "")}{s.Recipe.Seed}";
+static string Slug(ShipModel s) => $"{s.Recipe.Family}-{s.Recipe.Class.ToString().ToLowerInvariant()}-{(s.Recipe.Design is { } d ? d + "-" : "")}{s.Recipe.Seed}{(s.Recipe.WithDropship ? "-with-dropship" : "")}{(s.Recipe.WithPods ? "-with-pods" : "")}";
 
 /// Asks the ships themselves, so this can never disagree with what 'generate --interior' accepts.
 static List<string> WithInterior(Family f) =>
@@ -201,7 +208,7 @@ static object SurveySeeds(Options o)
 
 static object Check(Options o)
 {
-    var recipes = o.Has("family") ? [new ShipRecipe(o.Text("family")!, o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"), o.Text("parts"))]
+    var recipes = o.Has("family") ? [new ShipRecipe(o.Text("family")!, o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"), o.Text("parts")) { WithDropship = o.Flag("dropship"), WithPods = o.Flag("pods") }]
         : Family.All.SelectMany(f => Enum.GetValues<ShipClass>().SelectMany(c => f.Designs(c) is { Count: > 0 } d ? d.Select(k => new ShipRecipe(f.Key, c, o.Seed(), k)) : [new ShipRecipe(f.Key, c, o.Seed())])).ToList();
     bool inside = o.Flag("interior");
     var rows = recipes.Select(r =>

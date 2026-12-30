@@ -22,6 +22,13 @@ public sealed partial class Grubb
 
     private class Tender(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("grubbpaint")).WithWalls(0xB3A27C, 0x4A4238, 0x6A3420), names ?? Christened, 14)
     {
+        protected override PodShape PodShape => new(PodShape.Octagon(1.47f, .45f), [(2.75f, .74f), (3, .55f)], false, b =>
+        {
+            // Handrails and a lamp, because somebody will have to paint it one day
+            foreach (float s in new[] { -1f, 1f }) { b.Pipe(Surf.Metal, [V(s * .7f, 1.42f, .8f), V(s * .7f, 1.62f, .9f), V(s * .7f, 1.62f, 2.1f), V(s * .7f, 1.42f, 2.2f)], .04f); b.Cylinder(Surf.LightWhite, V(s * .8f, .62f, 2.6f), V(s * .8f, .62f, 2.74f), .13f, 12); }
+            b.Block(Surf.Accent, V(0, 1.4f, 1.5f), .8f, .16f, .9f, .04f);
+        });
+
         private static readonly string[] Christened =
         [
             "Zero Hours", "Night Shift", "Double Booked", "Time and a Half", "Lunch Is Cancelled", "On Call", "Unpaid Leave", "Notice Period", "Expenses Pending", "Company Car", "Casual Friday", "Mandatory Fun",

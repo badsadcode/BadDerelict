@@ -70,6 +70,8 @@ public sealed class Room(int id, string kind, Box box)
     /// <summary>Floor areas that must stay clear: door swings, stair feet, main aisles.</summary>
     public List<Box> KeepClear { get; } = [];
     public List<Box> Furniture { get; } = [];
+    /// <summary>Belongs to a craft parked in this ship, and so stands inside another room. See <see cref="Visitor"/>.</summary>
+    public bool Visiting { get; init; }
     /// <summary>Runs outside the hull, so it needs a casing of its own.</summary>
     public bool Exposed { get; set; }
     public bool IsPassage => Kind is "corridor" or "stairs" or "lift" or "lobby";
@@ -91,7 +93,33 @@ public sealed record Slot(int Room, string Kind, Vector3 Position, Vector3 Forwa
 /// <param name="Reach">How far the opening's sleeve sticks out past the tunnel, to clear sloping armour.</param>
 /// <param name="IsField">A launch opening held shut by an energy field instead of glass.</param>
 /// <param name="IsGate">A launch opening with real doors, which are <see cref="Mover"/>s. The tunnel can be walked into.</param>
-public sealed record CutWindow(int Opening, int Room, Box Tunnel, float Reach = .6f, bool IsField = false, bool IsGate = false);
+public sealed record CutWindow(int Opening, int Room, Box Tunnel, float Reach = .6f, bool IsField = false, bool IsGate = false)
+{
+    /// <summary>A gate closed by a ramp instead of doors.</summary>
+    public bool IsRamp { get; init; }
+    /// <summary>Raked windscreen: how much further out the lower edge of the pane is than the upper one.</summary>
+    public float Lean { get; init; }
+    /// <summary>Front window of an escape pod, whose own nose is the frame.</summary>
+    public bool IsPod { get; init; }
+    /// <summary>In a thin wall, where the usual heavy frame would stick out into the room.</summary>
+    public bool Snug { get; init; }
+}
+
+/// <summary>Where feet go when a boarding ramp is down. The part that moves is a <see cref="Mover"/> of the same group.</summary>
+/// <param name="Top">Middle of the hinge, at floor level.</param>
+/// <param name="Foot">Middle of the far end.</param>
+public sealed record Ramp(string Group, Vector3 Top, Vector3 Foot, float Width)
+{
+    private Vector3 Aside => Vector3.Normalize(Vector3.Cross(Vector3.UnitY, Top - Foot)) * Width / 2;
+    /// <summary>The slope as shallow steps, for collision made of boxes.</summary>
+    public IEnumerable<Box> Steps()
+    {
+        int n = Math.Max(1, (int)MathF.Ceiling((Top.Y - Foot.Y) / .1f)); var s = Aside;
+        for (int i = 0; i < n; i++) { Vector3 a = Vector3.Lerp(Top, Foot, (float)i / n), e = Vector3.Lerp(Top, Foot, (i + 1f) / n); float y = (a.Y + e.Y) / 2; yield return Box.Of(a with { Y = y - .16f } - s, e with { Y = y } + s); }
+    }
+    /// <summary>The slope with the air above it.</summary>
+    public Box Area => Box.Of(Top - Aside + new Vector3(0, 2.2f, 0), Foot + Aside - new Vector3(0, .15f, 0));
+}
 
 public sealed record Ladder(Vector3 Foot, Vector3 Facing, float TopY);
 public sealed record Lift(int Room, Box Shaft, float[] Stops);
@@ -103,12 +131,14 @@ public sealed record Lift(int Room, Box Shaft, float[] Stops);
 public sealed class Mover(string name, string kind, string group, Vector3 pivot)
 {
     public string Name { get; } = name;
-    /// <summary>door, hangar_door or lift_car.</summary>
+    /// <summary>door, hangar_door, lift_car, ramp, escape_pod for its shell, or craft for the hull of a parked one.</summary>
     public string Kind { get; } = kind;
     /// <summary>Leaves that open together share this.</summary>
     public string Group { get; } = group;
     public Vector3 Pivot { get; } = pivot;
     public int[] Rooms { get; init; } = [];
+    /// <summary>Another moving part that takes this one along. An escape pod carries its hatch.</summary>
+    public Mover? Carrier { get; init; }
     /// <summary>Offset when open.</summary>
     public Vector3 Slide { get; init; }
     public Vector3 Axis { get; init; }
@@ -122,7 +152,8 @@ public sealed class Mover(string name, string kind, string group, Vector3 pivot)
 
     /// <summary>Placement in the ship; 0 is shut, 1 open.</summary>
     public Matrix4x4 Pose(float open) => (Angle == 0 ? Matrix4x4.Identity : Matrix4x4.CreateFromAxisAngle(Axis, Angle * open * MathF.PI / 180)) * Matrix4x4.CreateTranslation(Pivot + Slide * open);
-    public MeshBuilder Placed(float open) { var b = new MeshBuilder(); b.With(Pose(open), () => b.Append(Mesh)); return b; }
+    public MeshBuilder Placed(float open) => Placed(Pose(open));
+    public MeshBuilder Placed(Matrix4x4 at) { var b = new MeshBuilder(); b.With(at, () => b.Append(Mesh)); return b; }
 }
 
 /// <summary>Where one visiting craft parks. Size is width, height, length; the craft's nose points along Forward, out through the gate.</summary>
@@ -152,7 +183,12 @@ public sealed class InteriorModel
     /// <summary>For previews: how far doors and hangar doors stand open, 0 to 1. Exports are always shut.</summary>
     public float DoorsOpen { get; set; }
     public float GateOpen { get; set; }
-    public float OpenOf(Mover v) => v.Kind switch { "door" => DoorsOpen, "hangar_door" => GateOpen, _ => 0 };
+    public float RampsOpen { get; set; }
+    public float OpenOf(Mover v) => v.Kind switch { "door" => DoorsOpen, "hangar_door" => GateOpen, "ramp" => RampsOpen, "escape_pod" => PodsAway, _ => 0 };
+    /// <summary>For previews: how far escape pods have flown, 0 to 1.</summary>
+    public float PodsAway { get; set; }
+    /// <summary>For previews: where a part stands.</summary>
+    public Matrix4x4 PoseOf(Mover v) => v.Pose(OpenOf(v)) * Matrix4x4.CreateTranslation(v.Carrier is { } c ? c.Slide * OpenOf(c) : default);
 
     public List<Room> Rooms { get; } = [];
     public List<Door> Doors { get; } = [];
@@ -161,6 +197,11 @@ public sealed class InteriorModel
     public List<CutWindow> Windows { get; } = [];
     public List<Ladder> Ladders { get; } = [];
     public List<Lift> Lifts { get; } = [];
+    public List<Ramp> Ramps { get; } = [];
+    public List<EscapePod> Pods { get; } = [];
+    public EscapePod? PodOf(Room? r) => r is null ? null : Pods.FirstOrDefault(p => p.Room == r);
+    /// <summary>A dropship with rooms of its own stands on the dock.</summary>
+    public bool DockTaken { get; set; }
     /// <summary>Static collision, including walls, floors, stairs and furniture.</summary>
     public List<Box> Solids { get; } = [];
     public Vector3 Start { get; set; }
@@ -172,5 +213,5 @@ public sealed class InteriorModel
     /// <summary>Texture tile size for room meshes, in metres.</summary>
     public const float TexScale = 3f;
 
-    public Room? RoomAt(Vector3 p) => Rooms.FirstOrDefault(r => r.Box.Grow(.12f).Contains(p));
+    public Room? RoomAt(Vector3 p) => (DockTaken ? Rooms.FirstOrDefault(r => r.Visiting && r.Box.Grow(.12f).Contains(p)) : null) ?? Rooms.FirstOrDefault(r => r.Box.Grow(.12f).Contains(p));
 }

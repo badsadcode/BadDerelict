@@ -114,8 +114,8 @@ public sealed partial class Kestrane
                 }
                 case "twinblade": // the spine flanked by two hulls that lead it
                 {
-                    var h = Hull.FromStations(Spine(a, 1.35f), Spine(e, 1.45f)); Plated(h, "spine"); Ends(h); float x = r.Range(13, 17), k = r.Range(3, 4), f = p.ToBow ? r.Range(2, 9) : -1.5f; x = MathF.Max(x, w + 5.6f); var s = Hull.FromStations(Edge(a - 12, .5f, 0, 1), Edge(a - 2, 2.4f, 0, k), Edge(h0 - 4, 2.6f, 0, k), Edge(h0 + 9, 1.7f, -.4f, k * .55f), Edge(f, .12f, -1, .15f));
-                    b.Both(() => { b.At(V(x, Low - .6f, 0), () => { Plated(s, "twin"); Ends(s); }); b.Blade(Surf.Hull, Vector3.UnitY, (V(5, y, h0 - 2), V(5, y, a + 2), 2), (V(x - 1.6f, Low - .6f, h0 + 1), V(x - 1.6f, Low - .6f, a + 6), 1.3f)); }); return (h, s, x);
+                    var h = Hull.FromStations(Spine(a, 1.35f), Spine(e, 1.45f)); Plated(h, "spine"); Ends(h); float x = r.Range(13, 17), k = r.Range(3, 4), f = p.ToBow ? r.Range(2, 9) : -1.5f; x = MathF.Max(x, w + 5.6f); float hang = Low - (ship.Recipe.WithPods ? 1 + k : .6f); /* below the way out of escape pods */ var s = Hull.FromStations(Edge(a - 12, .5f, 0, 1), Edge(a - 2, 2.4f, 0, k), Edge(h0 - 4, 2.6f, 0, k), Edge(h0 + 9, 1.7f, -.4f, k * .55f), Edge(f, .12f, -1, .15f));
+                    b.Both(() => { b.At(V(x, hang, 0), () => { Plated(s, "twin"); Ends(s); }); b.Blade(Surf.Hull, Vector3.UnitY, (V(5, y, h0 - 2), V(5, y, a + 2), 2), (V(x - 1.6f, hang, h0 + 1), V(x - 1.6f, hang, a + 6), 1.3f)); }); return (h, s, x);
                 }
                 default: // one great triangle under everything, thin at the edge
                 {

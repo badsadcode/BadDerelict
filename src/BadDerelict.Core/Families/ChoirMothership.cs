@@ -21,6 +21,12 @@ public sealed partial class Choir
 
     private class Matron(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("choirpaint")).WithWalls(0xC2BBAF, 0x35303F, 0x463A66), names ?? Christened, 9)
     {
+        protected override PodShape PodShape => new(PodShape.Cushion(1.52f, 4.2f, 28), [(2.55f, .95f), (2.75f, .84f), (2.92f, .7f), (3.05f, .52f)], true, b =>
+        {
+            // Four lashes round the eye
+            foreach (float x in new[] { -1f, 1f }) foreach (float y in new[] { -1f, 1f }) b.Sweep(_ => Surf.Accent, t => V(x * (1.3f - .38f * t * t), y * (1.3f - .38f * t * t), 1.7f + 2.0f * t), t => new Vector2(.12f, .09f) * MathF.Max(.05f, 1 - t), _ => V(-y, x, 0), 12, 8);
+        });
+
         private static readonly string[] Christened =
         [
             "Lullaby for Machinery", "Hum Along", "Slow Movement", "Borrowed Breath", "Evening Service", "Sotto Voce", "Rest, Then Again", "Second Soprano", "Nocturne With Plumbing", "Call and Response", "Held Note", "Quiet Refrain",

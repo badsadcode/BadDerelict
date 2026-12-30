@@ -17,6 +17,11 @@
           <TextBlock x:Name="DesignLabel" Classes="label" Text="Design" />
           <ComboBox x:Name="Design" AutomationProperties.Name="Design" />
 
+          <StackPanel x:Name="Extras" Margin="0,8,0,0">
+            <CheckBox x:Name="Craft" Content="Dropship in the hangar" />
+            <CheckBox x:Name="Pods" Content="Escape pods" />
+          </StackPanel>
+
           <TextBlock Classes="label" Text="Seed" />
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
             <Button x:Name="Previous" Content="◀" ToolTip.Tip="Previous seed (Page Up)" AutomationProperties.Name="Previous seed" />
@@ -32,6 +37,8 @@
             <ComboBox x:Name="Rooms" PlaceholderText="Choose a room" AutomationProperties.Name="Go to room" />
           </StackPanel>
           <ToggleButton x:Name="Gate" Content="Open hangar doors" Margin="0,10,0,0" />
+          <ToggleButton x:Name="Ramp" Content="Lower ramp" Margin="0,6,0,0" />
+          <ToggleButton x:Name="Launch" Content="Launch escape pods" Margin="0,6,0,0" />
 
           <StackPanel x:Name="PartsPart">
             <TextBlock Classes="label" Text="Built from" />

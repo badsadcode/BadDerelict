@@ -25,9 +25,15 @@ public abstract partial class Family
     public static Family Find(string key) => All.FirstOrDefault(f => f.Key == key)
         ?? throw new ArgumentException($"Unknown family '{key}'. Available: {string.Join(", ", All.Select(f => f.Key))}");
 
+    /// <summary>Lands eight people and fits the hangar of a mothership. See <see cref="DropshipYard"/>.</summary>
+    protected abstract ShipModel Dropship(ShipRecipe r);
+
     public static ShipModel Build(ShipRecipe r)
     {
         var f = Find(r.Family);
+        if (r.WithDropship && r.Design != Mothership) throw new ArgumentException("Only a mothership has a hangar to park a dropship in. Add the design 'mothership'.");
+        if (r.WithPods && r.Design != Mothership) throw new ArgumentException("Only motherships have berths for escape pods. Add the design 'mothership'.");
+        if (r.Class == ShipClass.Dropship && r.Design is null) return f.Dropship(r);
         if (r.Design is not { } d) return f.BuildDesign(r);
         var known = f.Designs(r.Class);
         return known.Contains(d) ? f.BuildDesign(r)

@@ -8,6 +8,7 @@ namespace BadDerelict.Core.Export;
 /// <summary>
 /// Files for ships with named rooms. Node names are the contract with the game: they do not depend on the seed.
 /// ship > hull, sockets | rooms > room_x > markers and lights | movers > one node per moving part, placed at its pivot.
+/// Whatever an escape pod takes along hangs on its node: cabin with markers and lights, and hatch.
 /// </summary>
 public static partial class GlbExporter
 {
@@ -22,7 +23,7 @@ public static partial class GlbExporter
         }
         var counts = new Dictionary<string, int>();
         var sockets = ship.Sockets.Select(s => Node($"socket_{s.Kind}_{counts[s.Kind] = counts.GetValueOrDefault(s.Kind) + 1}", s.Position, FromTo(s.Direction), extras: new() { ["kind"] = s.Kind, ["size"] = s.Size })).ToList();
-        int hull = Node("hull", mesh: ship.Mesh, tex: ship.TexScale); var rooms = new List<int>();
+        int hull = Node("hull", mesh: ship.Mesh, tex: ship.TexScale); var rooms = new List<int>(); var aboard = m.Pods.ToDictionary(p => p.Shell, _ => new List<int>());
         foreach (var r in m.Rooms)
         {
             var kids = new List<int>(); int k = 0;
@@ -32,9 +33,11 @@ public static partial class GlbExporter
                 kids.Add(Node($"{r.Name}_light_{++k}", l.Position, extras: new() { ["flickers"] = l.Flickers }, extensions: new() { ["KHR_lights_punctual"] = new JsonObject { ["light"] = g.Lights.Count - 1 } }));
             }
             foreach (var s in m.Slots.Where(s => s.Room == r.Id)) kids.Add(Node(s.Name!, s.Position, FromTo(s.Forward), extras: new() { ["kind"] = s.Kind }));
-            rooms.Add(Node($"room_{r.Name}", mesh: r.Mesh, tex: InteriorModel.TexScale, extras: new() { ["kind"] = r.Kind, ["floor"] = r.Floor }, kids: kids));
+            // The cabin of a pod hangs on the pod, but its contents keep their ship coordinates
+            var pod = m.PodOf(r); (pod is null ? rooms : aboard[pod.Shell]).Add(Node($"room_{r.Name}", pod is null ? default : -pod.Shell.Pivot, mesh: r.Mesh, tex: InteriorModel.TexScale, extras: new() { ["kind"] = r.Kind, ["floor"] = r.Floor }, kids: kids));
         }
-        var movers = m.Movers.Select(v => Node(v.Name, v.Pivot, mesh: v.Mesh, tex: InteriorModel.TexScale, extras: Motion(v))).ToList();
+        foreach (var v in m.Movers.Where(v => v.Carrier != null)) aboard[v.Carrier!].Add(Node(v.Name, v.Pivot - v.Carrier!.Pivot, mesh: v.Mesh, tex: InteriorModel.TexScale, extras: Motion(v)));
+        var movers = m.Movers.Where(v => v.Carrier is null).Select(v => Node(v.Name, v.Pivot, mesh: v.Mesh, tex: InteriorModel.TexScale, extras: Motion(v), kids: aboard.GetValueOrDefault(v))).ToList();
         int root = Node(ship.Name, extras: new() { ["crew"] = m.Crew }, kids: [hull, Node("sockets", kids: sockets), Node("rooms", kids: rooms), Node("movers", kids: movers)]);
         return g.Finish(new JsonArray(root));
 

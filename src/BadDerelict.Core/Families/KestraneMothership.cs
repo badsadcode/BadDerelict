@@ -21,6 +21,12 @@ public sealed partial class Kestrane
 
     private class Eyrie(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("kestranepaint")).WithWalls(0x7C848C, 0x24282E, 0x5E1A1E), names ?? Christened, 13)
     {
+        protected override PodShape PodShape => new(PodShape.Octagon(1.48f, .46f), [(3, .7f), (3.35f, .5f)], false, b =>
+        {
+            foreach (float s in new[] { -1f, 1f }) { b.Blade(Surf.Accent, Vector3.UnitY, (V(s * 1.4f, 0, 2.3f), V(s * 1.4f, 0, .9f), .16f), (V(s * 1.52f, 0, 1.9f), V(s * 1.52f, 0, 1.3f), .06f)); b.Beam(Surf.GlowSoft, V(s * .5f, 1.44f, 1.7f), V(s * .5f, 1.44f, 2.3f), .08f, .08f, 0); }
+            b.Blade(Surf.Accent, Vector3.UnitX, (V(0, 1.4f, 2.3f), V(0, 1.4f, .9f), .16f), (V(0, 1.53f, 1.9f), V(0, 1.53f, 1.2f), .06f));
+        });
+
         private static readonly string[] Christened =
         [
             "Plausible Deniability", "Just Visiting", "Prior Engagement", "Polite Refusal", "Uninvited", "Second Warning", "Nothing Personal", "Final Draft", "Short Notice", "Sharp Practice", "Unlisted Number", "House Call",
@@ -48,7 +54,7 @@ public sealed partial class Kestrane
                 AtGate(p, skin, () => Portal(p, skin, w * .13f + 1.2f)); Nose(nose, r, w, roof, keel, end, S);
             }
             // Blade along the chine, ending before a hangar in the flank
-            float c1 = p.ToBow ? r.Range(2, 9) : -1.2f, reach = r.Range(1.6f, 4); b.Both(() => { b.Blade(Surf.Dark, Vector3.UnitY, (V(w - 1.2f, -.35f, c1), V(w - 1.2f, -.35f, h0 + 1), .85f), (V(w + reach, -.6f, c1 + (p.ToBow ? 4 : 0)), V(w + reach, -.6f, c1 - 9), .25f)); });
+            float c1 = p.ToBow ? r.Range(2, 9) : -1.2f, reach = r.Range(1.6f, 4); float stop = ship.Recipe.WithPods ? -7.4f : -99; b.Both(() => { b.Blade(Surf.Dark, Vector3.UnitY, (V(w - 1.2f, -.35f, c1), V(w - 1.2f, -.35f, MathF.Max(h0 + 1, stop)), .85f), (V(w + reach, -.6f, c1 + (p.ToBow ? 4 : 0)), V(w + reach, -.6f, MathF.Max(c1 - 9, stop)), .25f)); }); // ends ahead of escape pods
 
             var tower = Tower(r, p); float e1 = p.EngineFront, e0 = e1 - MothershipPlan.EngineLen;
             Middle(waist, r, e1, h0 - 5); Stern(stern, r, e0, e1); Wings(wings, r, e0, e1, h0);

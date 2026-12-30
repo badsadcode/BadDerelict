@@ -23,20 +23,25 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent(); start = options; wanted = options.Recipe;
         Yard.ItemsSource = Family.All.Select(f => f.Name).ToList(); Class.ItemsSource = Enum.GetNames<ShipClass>();
-        Yard.SelectionChanged += (_, _) => { if (!filling) Choose(wanted with { Family = Family.All[Yard.SelectedIndex].Key, Design = null, Parts = null }); };
-        Class.SelectionChanged += (_, _) => { if (!filling) Choose(wanted with { Class = (ShipClass)Class.SelectedIndex, Design = null, Parts = null }); };
-        Design.SelectionChanged += (_, _) => { if (!filling && Design.SelectedItem is string d) Choose(wanted with { Design = d == SeedDecides ? null : d, Parts = null }); };
+        Yard.SelectionChanged += (_, _) => { if (!filling) Choose(Plain with { Family = Family.All[Yard.SelectedIndex].Key }); };
+        Class.SelectionChanged += (_, _) => { if (!filling) Choose(Plain with { Class = (ShipClass)Class.SelectedIndex }); };
+        Design.SelectionChanged += (_, _) => { if (!filling && Design.SelectedItem is string d) Choose(Plain with { Design = d == SeedDecides ? null : d }); };
         Previous.Click += (_, _) => Step(-1); Next.Click += (_, _) => Step(1); Surprise.Click += (_, _) => Choose(wanted with { Seed = (ulong)Random.Shared.Next(1, 1_000_000) });
         Seed.KeyDown += (_, e) => { if (e.Key == Key.Enter) { TypedSeed(); e.Handled = true; } }; Seed.LostFocus += (_, _) => TypedSeed();
         Walk.Click += (_, _) => { if (View.Inside) View.StepOut(); else View.StepIn(); };
         Rooms.SelectionChanged += (_, _) => { if (!filling && Rooms.SelectedItem is RoomEntry r) { View.StepIn(r.Room); filling = true; Rooms.SelectedItem = null; filling = false; } };
         Gate.IsCheckedChanged += (_, _) => { View.GateOpen = Gate.IsChecked == true; Gate.Content = Gate.IsChecked == true ? "Close hangar doors" : "Open hangar doors"; };
+        Ramp.IsCheckedChanged += (_, _) => { View.RampLowered = Ramp.IsChecked == true; Ramp.Content = Ramp.IsChecked == true ? "Raise ramp" : "Lower ramp"; };
+        Launch.IsCheckedChanged += (_, _) => { View.PodsLaunched = Launch.IsChecked == true; Launch.Content = Launch.IsChecked == true ? "Call escape pods back" : "Launch escape pods"; };
+        Craft.IsCheckedChanged += (_, _) => { if (!filling) Choose(wanted with { WithDropship = Craft.IsChecked == true }); }; Pods.IsCheckedChanged += (_, _) => { if (!filling) Choose(wanted with { WithPods = Pods.IsChecked == true }); };
         AddHandler(KeyDownEvent, (_, e) => { if (e.Key is Key.PageUp or Key.PageDown) { Step(e.Key == Key.PageUp ? -1 : 1); e.Handled = true; } }, RoutingStrategies.Tunnel);
         View.InsideChanged += ShowState; View.LookingChanged += ShowState; View.Failed += Fail; View.ShotTaken += Close;
         View.PlaceChanged += (room, ride) => { RoomName.Text = Capital(room); RoomNote.IsVisible = room != null; RideText.Text = ride; RideNote.IsVisible = ride != null; };
         RoomNote.IsVisible = RideNote.IsVisible = false; ShowState(); Opened += (_, _) => Choose(wanted);
     }
 
+    /// <summary>What is wanted, without the choices that only make sense for the present design.</summary>
+    private ShipRecipe Plain => wanted with { Design = null, Parts = null, WithDropship = false, WithPods = false };
     private static string Capital(string? kind) => string.IsNullOrEmpty(kind) ? "" : char.ToUpperInvariant(kind[0]) + kind[1..];
     private void Step(int by) { if (by > 0 || wanted.Seed > 0) Choose(wanted with { Seed = by > 0 ? wanted.Seed + 1 : wanted.Seed - 1 }); }
     private void TypedSeed() { if (ulong.TryParse(Seed.Text, out ulong s)) { if (s != wanted.Seed) Choose(wanted with { Seed = s }); } else Seed.Text = wanted.Seed.ToString(); }
@@ -66,18 +71,19 @@ public sealed partial class MainWindow : Window
     {
         filling = true; var family = Family.Find(wanted.Family); var designs = family.Designs(wanted.Class).ToList();
         Yard.SelectedIndex = Family.All.ToList().FindIndex(f => f.Key == wanted.Family); Class.SelectedIndex = (int)wanted.Class; Seed.Text = wanted.Seed.ToString();
-        Design.ItemsSource = designs.Prepend(SeedDecides).ToList(); Design.SelectedItem = wanted.Design ?? SeedDecides; Design.IsVisible = DesignLabel.IsVisible = designs.Count > 0; filling = false;
+        Design.ItemsSource = designs.Prepend(SeedDecides).ToList(); Design.SelectedItem = wanted.Design ?? SeedDecides; Design.IsVisible = DesignLabel.IsVisible = designs.Count > 0;
+        Extras.IsVisible = wanted.Design == Family.Mothership; Craft.IsChecked = wanted.WithDropship; Pods.IsChecked = wanted.WithPods; filling = false;
     }
 
     private void Show(ShipScene scene)
     {
-        Gate.IsChecked = false; View.Show(scene); var ship = scene.Ship; var m = ship.Interior;
+        Gate.IsChecked = Ramp.IsChecked = Launch.IsChecked = false; View.Show(scene); var ship = scene.Ship; var m = ship.Interior;
         ShipName.Text = ship.Name; Facts.Text = $"{scene.Size.Z:0} m long, {(m is null ? "no rooms" : $"{m.Rooms.Count} rooms")}, {scene.Triangles / 1000f:0} thousand triangles";
         PartsPart.IsVisible = ship.Parts.Count > 0; PartsList.Text = string.Join("\n", ship.Parts.Select(p => $"{Capital(p.Key)}: {p.Value}"));
-        Gate.IsVisible = m?.Movers.Any(v => v.Kind == "hangar_door") == true;
+        Gate.IsVisible = m?.Movers.Any(v => v.Kind == "hangar_door") == true; Ramp.IsVisible = m?.Ramps.Count > 0; Launch.IsVisible = m?.Pods.Count > 0; if (m?.DockTaken == true) Ramp.IsChecked = true;
         filling = true; Rooms.ItemsSource = m is null ? null : Entries(m); filling = false; ShowState();
         if (start.Walk && !started) View.StepIn(start.Room is { } kind ? m?.Rooms.FirstOrDefault(r => r.Kind == kind || r.Name == kind) : null);
-        if (start.Gate && !started) Gate.IsChecked = true; if (start.Shot is { } file && !started) View.TakeShot(file); started = true;
+        if (start.Gate && !started) Gate.IsChecked = true; if (start.Ramp && !started) Ramp.IsChecked = true; if (start.Launch && !started) Launch.IsChecked = true; if (start.Shot is { } file && !started) View.TakeShot(file); started = true;
     }
     private bool started;
 

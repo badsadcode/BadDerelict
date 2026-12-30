@@ -22,6 +22,9 @@ public sealed partial class Furnisher
             case "crew quarters": Muster("spawn", 1.25f); Must((m.Crew + 1) / 2, () => Placed(Bunk)); Must((m.Crew + 3) / 4, () => Placed(() => Lockers(4))); Desk(); Shelf(); Pot(); break;
             case "engine room": Must(1, () => Placed(() => Console(2.2f))); EngineRoom(); break;
             case "hangar": ParkingBay(); break;
+            case "cockpit": Cockpit(); break;
+            case "troop bay": TroopBay(); break;
+            case "escape pod": EscapePodCabin(); break;
             default: return false;
         }
         return true;

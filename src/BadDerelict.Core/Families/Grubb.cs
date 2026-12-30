@@ -27,6 +27,7 @@ public sealed partial class Grubb : Family
 
     public override ShipModel Build(ShipClass cls, ulong seed)
     {
+        if (cls == ShipClass.Dropship) return Dropship(new(Key, cls, seed));
         var rng = new Rng(seed).Fork(Key + cls);
         var paint = Paint(new Rng(seed).Fork(Key + "paint")) /* per fleet, not per ship */;
         return cls switch { ShipClass.Fighter => Gunship(seed, rng, paint), ShipClass.Freighter => Hauler(seed, rng, paint), _ => Breaker(seed, rng, paint) };

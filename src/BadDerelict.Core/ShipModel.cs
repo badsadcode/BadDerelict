@@ -6,7 +6,7 @@ using BadDerelict.Core.Parts;
 
 namespace BadDerelict.Core;
 
-public enum ShipClass { Fighter, Freighter, Warship }
+public enum ShipClass { Fighter, Freighter, Warship, Dropship }
 
 /// <summary>Named attachment point for the game: engines, guns, docking, lights. Direction points out of the ship.</summary>
 public sealed record Socket(string Kind, Vector3 Position, Vector3 Direction, float Size);
@@ -27,6 +27,10 @@ public sealed record ShipRecipe(string Family, ShipClass Class, ulong Seed, stri
     /// </summary>
     public int Detail { get; init; }
     public const int Shell = 3;
+    /// <summary>Motherships only: a dropship of the same yard and seed stands in the hangar, and can be walked into.</summary>
+    public bool WithDropship { get; init; }
+    /// <summary>Motherships only: escape pods at the ends of the corridors, which can be boarded and launched.</summary>
+    public bool WithPods { get; init; }
 
     public static Dictionary<string, string> ParseParts(string? parts)
     {

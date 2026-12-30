@@ -22,8 +22,8 @@ public sealed class Walker
     {
         m = model; body = who ?? Body.Person; Radius = body.Radius; Height = body.Height;
         // Doors open for people. Hangar doors do not: outside is a long way down.
-        var gates = m.Movers.Where(v => v.Kind == "hangar_door").SelectMany(v => v.Solids.Select(q => new Box(q.Min + v.Pivot, q.Max + v.Pivot)));
-        foreach (var s in m.Solids.Concat(gates).Concat(extra ?? []))
+        var gates = m.Movers.Where(v => v.Kind is "hangar_door" or "craft" or "escape_pod").SelectMany(v => v.Solids.Select(q => new Box(q.Min + v.Pivot, q.Max + v.Pivot)));
+        foreach (var s in m.Solids.Concat(gates).Concat(m.Ramps.SelectMany(r => r.Steps())).Concat(extra ?? []))
             for (int x = F(s.Min.X - Radius); x <= F(s.Max.X + Radius); x++) for (int z = F(s.Min.Z - Radius); z <= F(s.Max.Z + Radius); z++)
                 { if (!_grid.TryGetValue((x, z), out var l)) _grid[(x, z)] = l = []; l.Add(s); }
     }
@@ -84,15 +84,16 @@ public sealed class Walker
     public WalkReport Report()
     {
         var full = Explore(); var stairs = Explore(false, false);
-        var inside = m.Rooms.Select(r => r.Box.Grow(.12f)).Concat(m.Doors.Select(d => new Box(d.Position - new Vector3(.2f), d.Position + new Vector3(.2f)).Grow(d.Width / 2))).Concat(m.Windows.Where(w => w.IsGate).Select(w => w.Tunnel.Grow(.5f))).ToList();
+        var inside = m.Rooms.Select(r => r.Box.Grow(.12f)).Concat(m.Doors.Select(d => new Box(d.Position - new Vector3(.2f), d.Position + new Vector3(.2f)).Grow(d.Width / 2))).Concat(m.Windows.Where(w => w.IsGate).Select(w => w.Tunnel.Grow(.5f))).Concat(m.Ramps.Select(r => r.Area.Grow(.12f))).ToList();
         int leaks = 0; Vector3? first = null; var hit = new HashSet<int>();
         var onFoot = new HashSet<int>();
-        foreach (var (x, z, y) in full) { var p = new Vector3(x * Cell, y / 4f + .3f, z * Cell); if (m.Rooms.FirstOrDefault(r => r.Box.Contains(p)) is { } r) hit.Add(r.Id); else if (!inside.Any(b => b.Contains(p))) { leaks++; first ??= p; } }
-        foreach (var (x, z, y) in stairs) { var p = new Vector3(x * Cell, y / 4f + .3f, z * Cell); if (m.Rooms.FirstOrDefault(r => r.Box.Contains(p)) is { } r) onFoot.Add(r.Id); }
+        foreach (var (x, z, y) in full) { var p = new Vector3(x * Cell, y / 4f + .3f, z * Cell); if (In(p) is { } r) hit.Add(r.Id); else if (!inside.Any(b => b.Contains(p))) { leaks++; first ??= p; } }
+        foreach (var (x, z, y) in stairs) { var p = new Vector3(x * Cell, y / 4f + .3f, z * Cell); if (In(p) is { } r) onFoot.Add(r.Id); }
+        Room? In(Vector3 p) => m.Rooms.Where(r => r.Box.Contains(p)).OrderByDescending(r => r.Visiting).FirstOrDefault();
         bool Near(Slot s) { int x = (int)MathF.Round(s.Position.X / Cell), z = (int)MathF.Round(s.Position.Z / Cell), y = (int)MathF.Round(m.Rooms[s.Room].Floor * 4); for (int a = -9; a <= 9; a++) for (int c = -9; c <= 9; c++) for (int e = -1; e <= 1; e++) if (full.Contains((x + a, z + c, y + e))) return true; return false; }
         List<string> Names(HashSet<int> h) => m.Rooms.Where(r => !h.Contains(r.Id) && r.Kind != "lift").Select(r => $"{r.Kind} {r.Id}").ToList();
-        // A cargo slot sits on top of its stack and a lift car may be parked between floors: neither needs standing room.
-        var lost = m.Slots.Where(s => s.Kind is not ("cargo" or "wall_panel" or "lift_car" or "cargo_door") && !Near(s)).Select(s => $"{s.Kind} in {m.Rooms[s.Room].Kind} {s.Room}").ToList();
+        // A cargo slot sits on top of its stack and a lift car may be parked between floors: neither needs standing room. A dock in use has a craft on it.
+        var lost = m.Slots.Where(s => s.Kind is not ("cargo" or "wall_panel" or "lift_car" or "cargo_door") && !(m.DockTaken && s.Kind == "dock") && !Near(s)).Select(s => $"{s.Kind} in {m.Rooms[s.Room].Kind} {s.Room}").ToList();
         var un = Names(hit); var st = Names(onFoot);
         return new(un.Count == 0 && st.Count == 0 && lost.Count == 0 && leaks == 0, m.Rooms.Count, MathF.Round(full.Count * Cell * Cell), un, st, lost, leaks, first);
     }

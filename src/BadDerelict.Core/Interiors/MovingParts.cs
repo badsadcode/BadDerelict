@@ -15,7 +15,7 @@ public sealed partial class RoomBuilder
         var wall = a.Walls.Where(q => MathF.Abs(Vector3.Dot(q.Normal, d.Normal)) > .9f).MinBy(q => MathF.Abs(Vector3.Dot(d.Position - q.Origin, q.Normal)))!; float free = Vector3.Dot(wall.Origin + wall.U * wall.Length / 2 - d.Position, along) >= 0 ? 1 : -1;
         foreach (float s in pair ? new[] { -1f, 1f } : [free])
         {
-            var v = new Mover(pair ? $"{group}_{(s < 0 ? "a" : "b")}" : group, "door", group, d.Position + (pair ? along * s * w / 2 : Vector3.Zero)) { Rooms = [d.A, d.B], Slide = along * s * (w - .06f) }; v.Mesh.MinSize = a.Mesh.MinSize;
+            var v = new Mover(pair ? $"{group}_{(s < 0 ? "a" : "b")}" : group, "door", group, d.Position - (m.PodOf(o) is null ? Vector3.Zero : d.Normal * .05f) + (pair ? along * s * w / 2 : Vector3.Zero)) { Rooms = [d.A, d.B], Slide = along * s * (w - .06f) }; v.Mesh.MinSize = a.Mesh.MinSize;
             v.Mesh.With(Shapes.Frame(Vector3.Zero, along, Vector3.UnitY, Vector3.Cross(along, Vector3.UnitY)), () =>
             {
                 var q = v.Mesh; float h = d.Height; q.Beam(Surf.Hull, V(0, h / 2, -.035f), V(0, h / 2, .035f), w - .01f, h - .01f, 0);
@@ -25,7 +25,9 @@ public sealed partial class RoomBuilder
                     q.Beam(Surf.Trim, V(0, h * .76f, z - .008f), V(0, h * .76f, z + .008f), w * .62f, h * .26f, 0);
                 }
             });
-            v.Solids.Add(Box.Of(-along * w / 2 - d.Normal * .05f, along * w / 2 + d.Normal * .05f + V(0, d.Height, 0))); m.Movers.Add(v);
+            v.Solids.Add(Box.Of(-along * w / 2 - d.Normal * .05f, along * w / 2 + d.Normal * .05f + V(0, d.Height, 0))); m.Movers.Add(v); if (m.PodOf(o) is not { } pod) continue;
+            // The pod's own hatch, right behind the ship's
+            var hatch = new Mover($"{o.Name}_hatch_{(s < 0 ? "a" : "b")}", "door", group, v.Pivot + d.Normal * .05f) { Rooms = v.Rooms, Slide = v.Slide, Carrier = pod.Shell }; hatch.Mesh.Append(v.Mesh); hatch.Solids.AddRange(v.Solids); m.Movers.Add(hatch);
         }
     }
 

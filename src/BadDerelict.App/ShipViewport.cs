@@ -69,6 +69,9 @@ public sealed class ShipViewport : OpenGlControlBase, ICustomHitTest
 
     public bool GateOpen { get => Explorer?.GateWanted ?? false; set { if (Explorer is null) return; Explorer.GateWanted = value; RequestNextFrameRendering(); } }
 
+    public bool RampLowered { get => Explorer?.RampWanted ?? false; set { if (Explorer is null) return; Explorer.RampWanted = value; RequestNextFrameRendering(); } }
+    public bool PodsLaunched { get => Explorer?.PodsWanted ?? false; set { if (Explorer is null) return; Explorer.PodsWanted = value; RequestNextFrameRendering(); } }
+
     private void Look(bool on)
     {
         if (looking == on || on && !MouseLook.Supported) return;
@@ -89,7 +92,7 @@ public sealed class ShipViewport : OpenGlControlBase, ICustomHitTest
         if (move != default) move = Vector2.Normalize(move);
         if (Inside && move != default) Explorer!.Walk(move * seconds * (Down(Key.LeftShift, Key.RightShift) ? RunPace : WalkPace));
         else if (move != default && Scene is { } s) target = Vector3.Clamp(target + new Vector3(move.X, 0, move.Y) * seconds * distance * .5f, s.Centre - new Vector3(s.Radius), s.Centre + new Vector3(s.Radius));
-        if (Explorer?.GateMoving == true) renderer?.ShadowsChanged();
+        if (Explorer?.BigPartsMoving == true) renderer?.ShadowsChanged();
         Explorer?.Advance(seconds);
         if (Inside) exposure = float.Lerp(exposure, ExposureHere(), 1 - MathF.Exp(-seconds * 2.5f));
     }
@@ -134,7 +137,7 @@ public sealed class ShipViewport : OpenGlControlBase, ICustomHitTest
             var begun = clock.Elapsed; renderer.Render(view with { Time = (float)now.TotalSeconds }, v => Explorer?.PoseOf(v) ?? v.Pose(0));
             if (shot != null && settled > 20) { renderer.Finish(); drawing += (clock.Elapsed - begun).TotalMilliseconds; }
             // Let doors and exposure settle before the picture is taken
-            if (shot != null && ++settled > 60 && Explorer?.GateMoving != true) { File.WriteAllBytes(shot, Core.Export.Png.Encode(width, height, renderer.Read(view))); shot = null; Console.WriteLine($"{drawing / (settled - 21):0.0} ms per frame, {renderer.DrawnTriangles} triangles, {width} x {height}"); Dispatcher.UIThread.Post(() => ShotTaken?.Invoke()); }
+            if (shot != null && ++settled > 60 && Explorer?.BigPartsMoving != true) { File.WriteAllBytes(shot, Core.Export.Png.Encode(width, height, renderer.Read(view))); shot = null; Console.WriteLine($"{drawing / (settled - 21):0.0} ms per frame, {renderer.DrawnTriangles} triangles, {width} x {height}"); Dispatcher.UIThread.Post(() => ShotTaken?.Invoke()); }
         }
         catch (Exception e) { Report(e); renderer = null; return; }
         // Outside nothing moves by itself, so the graphics card may rest

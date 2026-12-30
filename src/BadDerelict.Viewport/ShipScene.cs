@@ -35,15 +35,16 @@ public sealed class ShipScene
         if (ship.Interior is { } m)
         {
             var light = m.Rooms.AsParallel().AsOrdered().Select(r => new RoomLighting(m, [r])).ToList();
-            pieces.AddRange(m.Rooms.AsParallel().AsOrdered().Where(r => r.Mesh.TriangleCount > 0).Select(r => Make(r.Mesh, light[r.Id], null)));
+            pieces.AddRange(m.Rooms.AsParallel().AsOrdered().Where(r => r.Mesh.TriangleCount > 0).Select(r => m.PodOf(r) is { } p ? Make(Around(p.Shell.Pivot, r.Mesh), light[r.Id], p.Shell) : Make(r.Mesh, light[r.Id], null)));
             // A door leaf stands between two rooms. Each side faces the lamps of its own room, so it can simply have both.
-            pieces.AddRange(m.Movers.AsParallel().AsOrdered().Where(v => v.Mesh.TriangleCount > 0).Select(v => Make(v.Mesh, new RoomLighting(m, v.Rooms.Select(i => m.Rooms[i])), v)));
+            pieces.AddRange(m.Movers.AsParallel().AsOrdered().Where(v => v.Mesh.TriangleCount > 0).Select(v => Make(v.Mesh, v.Rooms.Length == 0 ? null : new RoomLighting(m, v.Rooms.Select(i => m.Rooms[i])), v)));
         }
         Pieces = pieces; Triangles = pieces.Sum(p => p.Meshes.Sum(s => s.Indices.Length / 3));
         foreach (var set in pieces.SelectMany(p => p.Meshes).Select(s => ship.Palette[s.Surface].Tex).Distinct()) if (set != TexSet.None) Textures.Get(set, TextureSize); // made once, then cached
     }
 
-    private static Piece Make(MeshBuilder mesh, RoomLighting light, Mover? mover) { var (lo, hi) = mesh.Extent(); return new(new(lo, hi), mesh.Build(InteriorModel.TexScale), light, mover); }
+    private static MeshBuilder Around(Vector3 pivot, MeshBuilder mesh) { var b = new MeshBuilder(); b.At(-pivot, () => b.Append(mesh)); return b; }
+    private static Piece Make(MeshBuilder mesh, RoomLighting? light, Mover? mover) { var (lo, hi) = mesh.Extent(); return new(new(lo, hi), mesh.Build(InteriorModel.TexScale), light, mover); }
 }
 
 /// <summary>

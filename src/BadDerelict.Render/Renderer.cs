@@ -47,7 +47,8 @@ public sealed class Renderer
         _mats = kinds.Select(k => ship.Palette[k]).ToArray();
         _tex = _mats.Select(m => m.Tex == TexSet.None ? null : Textures.Get(m.Tex, texSize)).ToArray();
         _indoors = p => p is { } q && ship.Interior?.RoomAt(q) != null;
-        var glass = new List<Vector3>(); var hull = ship.SubMeshes; var all = ship.Interior is { } inside ? hull.Concat(inside.Rooms.Select(r => r.Mesh).Concat(inside.Movers.Select(v => v.Placed(inside.OpenOf(v)))).SelectMany(q => q.Build(Core.Interiors.InteriorModel.TexScale))) : hull;
+        Vector3 Away(Core.Interiors.Room r) => ship.Interior!.PodOf(r)?.Shell.Slide * ship.Interior.PodsAway ?? default; // a launched pod takes its cabin along
+        var glass = new List<Vector3>(); var hull = ship.SubMeshes; var all = ship.Interior is { } inside ? hull.Concat(inside.Rooms.Select(r => Away(r) is { X: 0 } ? r.Mesh : Moved(r.Mesh, Away(r))).Concat(inside.Movers.Select(v => v.Placed(inside.PoseOf(v)))).SelectMany(q => q.Build(Core.Interiors.InteriorModel.TexScale))) : hull;
         foreach (var s in all)
             for (int i = 0; i < s.Indices.Length; i += 3)
             {
@@ -62,8 +63,10 @@ public sealed class Renderer
         _tris = tris.ToArray(); _bvh = new Bvh(_pos = pos.ToArray()); (_lo, _hi) = ship.Bounds();
         // Glass lives in its own tree: camera rays see it, light and bounces pass straight through.
         if (glass.Count > 0) _glass = new Bvh(glass.ToArray());
-        foreach (var g in (ship.Interior?.Lights ?? []).SelectMany(l => Cells(l.Position, l.Range).Select(c => (c, l))).GroupBy(p => p.c)) _lights[g.Key] = g.Select(p => p.l).ToArray();
+        foreach (var g in (ship.Interior?.Lights ?? []).Select(l => l with { Position = l.Position + Away(ship.Interior!.Rooms[l.Room]) }).SelectMany(l => Cells(l.Position, l.Range).Select(c => (c, l))).GroupBy(p => p.c)) _lights[g.Key] = g.Select(p => p.l).ToArray();
     }
+
+    private static MeshBuilder Moved(MeshBuilder mesh, Vector3 by) { var b = new MeshBuilder(); b.At(by, () => b.Append(mesh)); return b; }
 
     private static (int, int, int) LightKey(Vector3 p) => ((int)MathF.Floor(p.X / LightCell), (int)MathF.Floor(p.Y / LightCell), (int)MathF.Floor(p.Z / LightCell));
     private static IEnumerable<(int, int, int)> Cells(Vector3 p, float r)

@@ -9,13 +9,13 @@ namespace BadDerelict.Core.Interiors;
 public sealed class Explorer
 {
     public const float EyeHeight = 1.66f;
-    private const float DoorReach = 1.9f, DoorSeconds = .35f, GateSeconds = 4, WalkSpeed = 2.4f, ClimbSpeed = 1.8f, CarSpeed = 2.6f, BlinkSeconds = .3f;
+    private const float DoorReach = 1.9f, DoorSeconds = .35f, GateSeconds = 4, RampReach = 2.8f, RampSeconds = 1.6f, FlightSeconds = 9, WalkSpeed = 2.4f, ClimbSpeed = 1.8f, CarSpeed = 2.6f, BlinkSeconds = .3f;
 
     /// <summary>What happens during one part of a trip. Blink is for ships whose lift car is part of the scenery and cannot move.</summary>
     private enum Doing { Walk, Climb, CallCar, Ride, Blink }
     private readonly record struct Leg(Doing What, Vector3 To);
     /// <summary>All leaves of one door, which open together.</summary>
-    private sealed record Leaves(string Group, Vector3 Centre, Lift? Lift);
+    private sealed record Leaves(string Group, Vector3 Centre, Lift? Lift, EscapePod? Pod);
     /// <summary>A place to get in or out of a lift.</summary>
     private readonly record struct Landing(Vector3 Door, Vector3 Outside);
 
@@ -27,16 +27,35 @@ public sealed class Explorer
 
     public Vector3 Feet { get; private set; }
     /// <summary>Follows the feet smoothly, so stairs do not shake the view.</summary>
-    public Vector3 Eye => Feet with { Y = eyeY };
+    public Vector3 Eye => Feet with { Y = eyeY } + Drift(Pod);
+    /// <summary>The escape pod being stood in.</summary>
+    public EscapePod? Pod => m.PodOf(Room);
+    /// <summary>Launches all escape pods, or calls them back. Whoever is inside one goes along; feet and collision stay in ship coordinates.</summary>
+    public bool PodsWanted { get; set; }
+    private bool PodsMoving => m.Pods.Any(p => MathF.Abs(open[p.Shell.Group] - (PodsWanted ? 1 : 0)) > 1e-4f);
+    private Vector3 Drift(EscapePod? p) => p is null ? default : p.Shell.Slide * Ease(open[p.Shell.Group]);
+    /// <summary>True for a step through a hatch that is closing or has nothing behind it.</summary>
+    private bool PodIsShut(float x, float z) => m.Pods.Count > 0 && m.PodOf(m.RoomAt(new(x, Feet.Y + .3f, z))) is var there && there != Pod && (there ?? Pod) is { } p && (PodsWanted || open[p.Shell.Group] > 0);
     public Room? Room => m.RoomAt(Feet + new Vector3(0, .3f, 0));
     /// <summary>Riding or climbing; walking has to wait.</summary>
     public bool Travelling => trip.Count > 0;
     /// <summary>0 to 1: how dark the view should be while a jump is hidden.</summary>
     public float Blackout => trip.TryPeek(out var leg) && leg.What == Doing.Blink || jumped ? blink : 0;
     public bool GateWanted { get; set; }
+    /// <summary>Holds ramps down. They also come down for anybody close by.</summary>
+    public bool RampWanted { get; set; }
     /// <summary>Something other than the walker is moving.</summary>
-    public bool Moving => Travelling || blink > 0 || GateMoving || doors.Any(d => open[d.Group] is > 0 and < 1);
+    public bool Moving => Travelling || blink > 0 || BigPartsMoving || doors.Any(d => open[d.Group] is > 0 and < 1);
     public bool GateMoving => MathF.Abs(open["hangar_door"] - (GateWanted ? 1 : 0)) > 1e-4f;
+    /// <summary>Hangar doors, ramps or escape pods, which change what the ship looks like from outside.</summary>
+    public bool BigPartsMoving => GateMoving || PodsMoving || m.Ramps.Any(r => MathF.Abs(open[r.Group] - (WantsDown(r) ? 1 : 0)) > 1e-4f);
+    private bool WantsDown(Ramp r)
+    {
+        if (RampWanted) return true; var way = r.Foot - r.Top; var p = r.Top + way * Math.Clamp(Vector3.Dot(Feet - r.Top, way) / way.LengthSquared(), 0, 1);
+        return MathF.Abs(p.Y - Feet.Y) < 1.5f && Vector2.Distance(new(p.X, p.Z), new(Feet.X, Feet.Z)) < RampReach;
+    }
+    /// <summary>True for a step onto a ramp that is still coming down.</summary>
+    private bool RampIsUp(float x, float z) => m.Ramps.Any(r => open[r.Group] < .9f && r.Area is var a && x > a.Min.X && x < a.Max.X && z > a.Min.Z && z < a.Max.Z && Feet.Y > a.Min.Y - .3f && Feet.Y < a.Max.Y && !a.Contains(Feet + new Vector3(0, .1f, 0)));
 
     public Explorer(InteriorModel model)
     {
@@ -44,13 +63,13 @@ public sealed class Explorer
         landings = m.Lifts.ToDictionary(l => l, l => m.Doors.Where(d => d.A == l.Room || d.B == l.Room)
             .Select(d => new Landing(d.Position, d.Position + (d.A == l.Room ? d.Normal : -d.Normal) * .95f)).DistinctBy(d => MathF.Round(d.Door.Y, 1)).OrderBy(d => d.Door.Y).ToList());
         doors = m.Movers.Where(v => v.Kind == "door").GroupBy(v => v.Group)
-            .Select(g => new Leaves(g.Key, g.Aggregate(Vector3.Zero, (sum, v) => sum + v.Pivot) / g.Count(), car is null ? null : m.Lifts.FirstOrDefault(l => g.First().Rooms.Contains(l.Room)))).ToList();
-        foreach (var d in doors) open[d.Group] = 0;
+            .Select(g => new Leaves(g.Key, g.Aggregate(Vector3.Zero, (sum, v) => sum + v.Pivot) / g.Count(), car is null ? null : m.Lifts.FirstOrDefault(l => g.First().Rooms.Contains(l.Room)), m.Pods.FirstOrDefault(p => g.First().Rooms.Contains(p.Room.Id)))).ToList();
+        foreach (var d in doors) open[d.Group] = 0; foreach (var r in m.Ramps) open[r.Group] = 0; foreach (var p in m.Pods) open[p.Shell.Group] = 0;
         Place(m.Start);
     }
 
     /// <summary>How a moving part stands right now.</summary>
-    public Matrix4x4 PoseOf(Mover v) => v == car ? Matrix4x4.CreateTranslation(v.Pivot + new Vector3(0, carHeight, 0)) : v.Pose(Ease(open.GetValueOrDefault(v.Group)));
+    public Matrix4x4 PoseOf(Mover v) => v == car ? Matrix4x4.CreateTranslation(v.Pivot + new Vector3(0, carHeight, 0)) : v.Pose(Ease(open.GetValueOrDefault(v.Group))) * Matrix4x4.CreateTranslation(v.Carrier is { } c ? c.Slide * Ease(open[c.Group]) : default);
     private static float Ease(float t) => t * t * (3 - 2 * t);
 
     /// <summary>Puts the walker down at the nearest spot with room to stand.</summary>
@@ -83,7 +102,7 @@ public sealed class Explorer
         bool Try(float dx, float dz)
         {
             if (dx == 0 && dz == 0) return false;
-            float x = Feet.X + dx, z = Feet.Z + dz; if (walker.StepTo(x, z, Feet.Y) is not { } y || ShaftIsEmpty(x, z, y)) return false;
+            float x = Feet.X + dx, z = Feet.Z + dz; if (walker.StepTo(x, z, Feet.Y) is not { } y || ShaftIsEmpty(x, z, y) || RampIsUp(x, z) || PodIsShut(x, z)) return false;
             Feet = new(x, y, z); return true;
         }
     }
@@ -132,10 +151,13 @@ public sealed class Explorer
         foreach (var d in doors)
         {
             // Lift doors stay shut until the car is behind them
-            bool wanted = MathF.Abs(d.Centre.Y - Feet.Y) < 1 && Vector2.Distance(new(d.Centre.X, d.Centre.Z), new(Feet.X, Feet.Z)) < DoorReach && (d.Lift is null || CarIsAt(d.Centre.Y) && !(trip.TryPeek(out var now) && now.What == Doing.Ride));
+            bool wanted = MathF.Abs(d.Centre.Y - Feet.Y) < 1 && Vector2.Distance(new(d.Centre.X, d.Centre.Z), new(Feet.X, Feet.Z)) < DoorReach && (d.Lift is null || CarIsAt(d.Centre.Y) && !(trip.TryPeek(out var now) && now.What == Doing.Ride)) && (d.Pod is null || !PodsWanted && open[d.Pod.Shell.Group] == 0);
             open[d.Group] = Toward(open[d.Group], wanted ? 1 : 0, seconds / DoorSeconds);
         }
         open["hangar_door"] = Toward(open["hangar_door"], GateWanted ? 1 : 0, seconds / GateSeconds);
+        foreach (var r in m.Ramps) open[r.Group] = Toward(open[r.Group], WantsDown(r) ? 1 : 0, seconds / RampSeconds);
+        // A pod leaves once its hatch is shut
+        foreach (var d in doors) if (d.Pod is { } p && open[d.Group] == 0) open[p.Shell.Group] = Toward(open[p.Shell.Group], PodsWanted ? 1 : 0, seconds / FlightSeconds);
         bool carried = Travel(seconds);
         eyeY = carried ? Feet.Y + EyeHeight : float.Lerp(eyeY, Feet.Y + EyeHeight, 1 - MathF.Exp(-seconds * 12));
     }

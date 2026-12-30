@@ -140,13 +140,13 @@ public sealed unsafe class SceneRenderer : IDisposable
         Set(objects, "uViewProjection", camera); Set(objects, "uEye", v.Eye); Set(objects, "uSun", Sun); Set(objects, "uRim", Rim); Set(objects, "uPlanet", Planet); Set(objects, "uExposure", v.Exposure); Set(objects, "uTexel", shadowTexel); Set(objects, "uShadowMatrix", sunView);
         Set(objects, "uMapColor", 0); Set(objects, "uMapNormal", 1); Set(objects, "uMapOrm", 2); Set(objects, "uShadow", 3); Bind(3, shadowMap);
         // Nearest first: what is hidden behind a wall then costs nothing
-        foreach (var (p, model) in Seen(v, camera, pose)) { Light(p.Piece.Lighting, v.Time); Set(objects, "uModel", model); foreach (var g in p.Meshes) if (g.Material.Alpha >= 1) { Use(g.Material); Draw(g); DrawnTriangles += g.Count / 3; } }
+        foreach (var (p, model) in Seen(v, camera, pose)) { Light(p.Piece, pose, v.Time); Set(objects, "uModel", model); foreach (var g in p.Meshes) if (g.Material.Alpha >= 1) { Use(g.Material); Draw(g); DrawnTriangles += g.Count / 3; } }
     }
 
     private void DrawGlass(View v, Func<Mover, Matrix4x4> pose)
     {
         gl.UseProgram(objects); gl.Enable(EnableCap.DepthTest); gl.Enable(EnableCap.CullFace); gl.Enable(EnableCap.Blend); gl.DepthMask(false); gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.Zero, BlendingFactor.One);
-        foreach (var (p, model) in Seen(v, v.Camera * v.Projection, pose).Where(q => q.Piece.Meshes.Any(g => g.Material.Alpha < 1)).Reverse()) { Light(p.Piece.Lighting, v.Time); Set(objects, "uModel", model); foreach (var g in p.Meshes) if (g.Material.Alpha < 1) { Use(g.Material); Draw(g); } }
+        foreach (var (p, model) in Seen(v, v.Camera * v.Projection, pose).Where(q => q.Piece.Meshes.Any(g => g.Material.Alpha < 1)).Reverse()) { Light(p.Piece, pose, v.Time); Set(objects, "uModel", model); foreach (var g in p.Meshes) if (g.Material.Alpha < 1) { Use(g.Material); Draw(g); } }
         gl.Disable(EnableCap.Blend); gl.DepthMask(true);
     }
 
@@ -183,12 +183,14 @@ public sealed unsafe class SceneRenderer : IDisposable
         return left < 8 && right < 8 && low < 8 && high < 8 && behind < 8;
     }
 
-    private void Light(RoomLighting? room, float time)
+    private void Light(Piece piece, Func<Mover, Matrix4x4> pose, float time)
     {
+        // Lamps in an escape pod fly with it
+        var room = piece.Lighting; var pod = piece.Mover?.Carrier ?? (piece.Mover is { Kind: "escape_pod" } m ? m : null); var by = pod is null ? default : pose(pod).Translation - pod.Pivot;
         Set(objects, "uIndoors", room is null ? 0 : 1); Set(objects, "uLampCount", room?.Lamps.Count ?? 0); if (room is null) return;
         Set(objects, "uAmbient", room.Ambient); int n = room.Lamps.Count; if (n == 0) return;
         Span<Vector4> at = stackalloc Vector4[n], color = stackalloc Vector4[n];
-        for (int i = 0; i < n; i++) { var l = room.Lamps[i]; at[i] = new(l.Position, l.Range); color[i] = new(l.Color * l.Intensity * (l.Flickers ? Flicker(time + l.Position.X * 3.7f + l.Position.Z) : 1), 0); }
+        for (int i = 0; i < n; i++) { var l = room.Lamps[i]; at[i] = new(l.Position + by, l.Range); color[i] = new(l.Color * l.Intensity * (l.Flickers ? Flicker(time + l.Position.X * 3.7f + l.Position.Z) : 1), 0); }
         fixed (Vector4* p = at) gl.Uniform4(Location(objects, "uLampAt[0]"), (uint)n, (float*)p); fixed (Vector4* p = color) gl.Uniform4(Location(objects, "uLampColor[0]"), (uint)n, (float*)p);
     }
 

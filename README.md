@@ -23,7 +23,7 @@ Pick a shipyard, class, design and seed on the left. Ships with rooms can be wal
 | Mouse | Drag to turn, right-drag to move, wheel to zoom, double-click to centre | Click to look around, Esc to free the pointer |
 | Keys | Page Up and Page Down for the previous and next seed | WASD to walk, Shift to run, E and Q for lifts and ladders, Esc to leave |
 
-It starts with the ship given by `--family`, `--class`, `--design`, `--seed` and `--parts`, which work as on the command line. `--walk` starts inside, `--walk bridge` in a certain room, `--gate` opens the hangar doors. `--shot file.png` saves the picture and quits.
+It starts with the ship given by `--family`, `--class`, `--design`, `--seed` and `--parts`, which work as on the command line. `--walk` starts inside, `--walk bridge` in a certain room, `--gate` opens the hangar doors, `--ramp` lowers a dropship's ramp, `--dropship` and `--pods` add [small craft](#dropships-and-escape-pods) to a mothership, and `--launch` sends her pods off. `--shot file.png` saves the picture and quits.
 
 ## Command line
 
@@ -58,6 +58,7 @@ Without an interior, windows are framed glowing panels. With one, many of them b
 |---|---|---|
 | Overtime | `--family grubb --class freighter` | Small crew. Two decks in the head, a tower with captain and bridge, and a long tube through the truss to the reactor |
 | Mothership | `--design mothership` with `--class freighter` or `--class warship` and any `--family` | Home for a crew of up to eight, with a dropship hangar. Built to be played in: see [below](#mothership) |
+| Dropships | `--class dropship` with any `--family` | Cockpit, a troop bay with eight seats and a ramp to walk out on: see [below](#dropships-and-escape-pods) |
 | Overdue Inspection | `--family halvorn --design bulk` | Three crew decks over cargo halls ([rooms](docs/interior.jpg), [from outside](docs/look-in.jpg)) |
 | Bill of Lading | `--family halvorn --design lifter` | Crew in the nose, reactor in the stern, a cargo passage between them |
 | Assembled warships | `--family halvorn --class warship` | Hangar, engine room, two or three crew decks and a bridge, on hulls big enough to hold them: roughly one seed in four. `survey` lists which |
@@ -191,6 +192,52 @@ Everything is modelled shut. `render --doors 1 --gate 1` shows it open.
 
 Nothing moves the parts for you: the files carry the data, the game does the animation. There is no guard rail against falling out of an open hangar either.
 
+## Dropships and escape pods
+
+![Dropships from Grubb, Kestrane, Choir and Halvorn, three seeds each](docs/dropships.jpg)
+
+```bash
+dotnet run -c Release --project src/BadDerelict.Cli -- generate --family grubb --class dropship --seed 5
+```
+
+Every yard builds a dropship that lands eight people. It is at most 13 x 9.4 x 4.4 m, which fits the default hangar of every mothership, and stands on its own gear at y = 0. Cockpit, troop bay and tail ramp are the same everywhere; the seed picks what is around them:
+
+| Yard | Slot | Options |
+|---|---|---|
+| Grubb | `lift` | `drums`, `fans`, `quad`, `saddle` |
+| | `nose` | `snout`, `bullbar`, `plough`, `jaw` |
+| | `roof` | `rack`, `tanks`, `winch`, `stacks` |
+| | `gear` | `skids`, `legs`, `wheels` |
+| Kestrane | `wings` | `talons`, `gull`, `delta`, `blades` |
+| | `drive` | `slots`, `shoulders`, `claws`, `pods` |
+| | `nose` | `beak`, `fork`, `shovel` |
+| | `back` | `ridge`, `fins`, `scoops`, `crest` |
+| | `gear` | `spurs`, `runners`, `struts` |
+| Choir | `limbs` | `mantle`, `arms`, `petals`, `horns` |
+| | `heart` | `twins`, `brood`, `lanterns`, `cradle` |
+| | `crown` | `crest`, `antlers`, `veil`, `beads` |
+| | `feet` | `toes`, `roots`, `keel` |
+| Halvorn | `armour` | `skirts`, `shoulders`, `slabs` |
+| | `drive` | `cans`, `blocks`, `gimbals`, `sponsons` |
+| | `nose` | `ram`, `visor`, `jowls`, `wedge` |
+| | `roof` | `turret`, `hatches`, `radiators`, `keel` |
+| | `gear` | `stilts`, `slabs`, `tracks` |
+
+It comes with the same files as a mothership. Its markers include `cockpit_pilot_seat_1` and `_2` and `troop_bay_seat_1` to `_8`. The part `ramp` swings about `extras.axis` by `extras.angle`; `render --ramp 1` shows it down, and `ramps` in the `.json` says where feet go then.
+
+![A dropship in Grubb's hangar, and Halvorn's escape pods leaving](docs/small-craft.jpg)
+
+Motherships take two extras, both off unless asked for. Without them a seed gives exactly the same ship as before.
+
+| Option | Adds |
+|---|---|
+| `--dropship` | A dropship of the same yard and seed in the hangar. Its rooms, markers and moving parts are called `dropship_...`, and `dropship_hull` is a moving part too. With a smaller `craft` it is refused |
+| `--pods` | Four escape pods at the ends of the two main corridors, with four seats each, so either flank alone has room for a crew of eight |
+
+A game can also leave `--dropship` out and place an exported dropship on `hangar_dock_1` itself.
+
+Each pod is one node, `escape_pod_1` to `_4`. Its cabin, seats, lamp and hatch hang on that node, so moving it moves everything; `extras.slide` is the way out, which is kept free of the ship's own parts. The berth and the ship's own door stay behind. In the app you can launch the pods, also while you sit in one.
+
 ## The shipyards
 
 ![Halvorn layouts](docs/halvorn.jpg)
@@ -204,7 +251,7 @@ Nothing moves the parts for you: the files carry the data, the game does the ani
 | `choir` | The Luminal Choir | Grown, not built. Some parts float. |
 | `halvorn` | Halvorn Deep Yards | Armour slabs over exposed machinery. Heavy, tired, enormous. |
 
-Each builds a `fighter`, `freighter` and `warship`. Halvorn warships are assembled by the seed (below). Everywhere else the seed varies proportions, detailing, equipment and fleet paint on a fixed design, or picks between a few.
+Each builds a `fighter`, `freighter`, `warship` and [`dropship`](#dropships-and-escape-pods). Halvorn warships are assembled by the seed (below). Everywhere else the seed varies proportions, detailing, equipment and fleet paint on a fixed design, or picks between a few.
 
 ### Assembled warships
 
@@ -257,8 +304,8 @@ dotnet run -c Release --project src/BadDerelict.Cli -- lineup --family halvorn -
 | `Core/Geometry` | Mesh builder, solids, sweeps, deterministic RNG |
 | `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays, vents and exposed guts |
 | `Core/Parts` | Engines, turrets, windows, machinery |
-| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined. The motherships work the same way: `MothershipYard` holds what they share, `GrubbMothership`, `KestraneMothership`, `ChoirMothership` and `HalvornMothership` the hulls. Their armed versions are in `GrubbWarship` and so on, with the weapons in `MothershipArms` |
-| `Core/Interiors` | `Planner` is the vocabulary for placing rooms, `Layouts` has one method per kind of ship, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot. The mothership has its own `MothershipLayout`, `CrewedRooms` (stations that must exist), `MovingParts` and `DockCheck` |
+| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined. The motherships work the same way: `MothershipYard` holds what they share, `GrubbMothership`, `KestraneMothership`, `ChoirMothership` and `HalvornMothership` the hulls. Their armed versions are in `GrubbWarship` and so on, with the weapons in `MothershipArms`. `DropshipYard` and `GrubbDropship` and so on do the same for dropships |
+| `Core/Interiors` | `Planner` is the vocabulary for placing rooms, `Layouts` has one method per kind of ship, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot. The mothership has its own `MothershipLayout`, `CrewedRooms` (stations that must exist), `MovingParts` and `DockCheck` Dropships have `DropshipLayout`, `Visitor` parks one in a hangar, and `EscapePods` holds everything about pods |
 | `Core/Materials` | Palettes and procedural textures |
 | `Core/Export` | glTF, JSON, PNG |
 | `Render` | CPU path tracer used for previews and geometry checks |
