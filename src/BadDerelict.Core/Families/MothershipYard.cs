@@ -9,7 +9,7 @@ namespace BadDerelict.Core.Families;
 
 public abstract partial class Family
 {
-    /// <summary>The design every yard offers in its freighter class: a home for a small crew, with a hangar.</summary>
+    /// <summary>The design every yard offers twice, unarmed as a freighter and armed as a warship: a home for a small crew, with a hangar.</summary>
     protected const string Mothership = "mothership";
 
     /// <summary>
@@ -17,7 +17,7 @@ public abstract partial class Family
     /// A yard derives from this and draws its own outside in <see cref="Shape"/>. What it draws has to
     /// enclose the rooms (tested), have side walls where windows go, and leave the way out of the hangar free (tested by <see cref="DockCheck"/>).
     /// </summary>
-    private protected abstract class MothershipYard
+    private protected abstract partial class MothershipYard
     {
         protected const float Low = MothershipPlan.Low;
         protected readonly Rng rng; protected readonly ShipModel ship; protected readonly MeshBuilder b;
@@ -25,7 +25,7 @@ public abstract partial class Family
 
         protected MothershipYard(ShipRecipe recipe, Palette paint, string[] names, float texScale)
         {
-            rng = new Rng(recipe.Seed).Fork(recipe.Family + Mothership); _pins = ShipRecipe.ParseParts(recipe.Parts);
+            rng = new Rng(recipe.Seed).Fork(recipe.Family + Mothership + (recipe.Class == ShipClass.Warship ? "war" : "")); _pins = ShipRecipe.ParseParts(recipe.Parts);
             ship = new ShipModel(recipe, rng.Fork("name").Pick(names), paint, texScale); b = ship.Mesh; b.MinSize = recipe.Detail switch { 0 => 0, 1 => 1.1f, 2 => 2.6f, _ => 4 };
         }
 

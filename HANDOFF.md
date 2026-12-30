@@ -1,19 +1,20 @@
 # Handoff
 
-For continuing work on BadDerelict itself. State on 30 December 2026, after the app window and the motherships of all four yards were added. Read `README.md` first: it covers the commands, the ships, the exported files and the code layout. This file holds what the README does not: what is unproven, what to do next, and what will bite you.
+For continuing work on BadDerelict itself. State on 30 December 2026, after the app window and the motherships of all four yards, unarmed and armed, were added. Read `README.md` first: it covers the commands, the ships, the exported files and the code layout. This file holds what the README does not: what is unproven, what to do next, and what will bite you.
 
 ## Where things stand
 
-Four shipyards work. These ships have walkable interiors: Overtime, Halvorn `bulk` and `lifter`, about a quarter of the assembled Halvorn warships, `monolith`, and a mothership from every yard (`--class freighter --design mothership`).
+Four shipyards work. These ships have walkable interiors: Overtime, Halvorn `bulk` and `lifter`, about a quarter of the assembled Halvorn warships, `monolith`, and two motherships from every yard (`--design mothership` with `--class freighter` or, armed, `--class warship`).
 
 The app window (`src/BadDerelict.App`) shows a ship, changes its seed and lets you walk inside with doors, lifts and ladders. It was tried by hand on Windows 10 with an RTX 3080, where the heaviest ship takes about 11 ms per frame. The command line tool and the tests run on Windows too.
 
 The motherships are finished as asked. Checked so far:
 
 - Grubb: `check` passes on seeds 1 to 120. Kestrane, Choir and Halvorn: the same checks pass on seeds 1 to 150. That means every room and marker is reached on foot by a normal and a broad body, and a 13 x 9.4 x 4.4 m box flies out of the hangar.
-- All 604 tests pass on Windows. The first 241 also passed on Linux; the newer ones have not been run there.
+- Armed ones: the same checks on seeds 1 to 150 of every yard, plus no fixed gun aimed at its own ship. One of 2,460 tests failed: on Choir seed 84 a single ray slips through a seam under a millimetre wide beside the hangar. It is not a visible hole.
+- All 1,102 tests pass on Windows. The first 241 also passed on Linux; the newer ones have not been run there.
 - The exported files have no glTF validator errors.
-- 133 exports of older ships, Grubb's mothership included, were byte-identical before and after the other yards got theirs.
+- 133 exports of older ships, Grubb's mothership included, were byte-identical before and after the other yards got theirs. Another 104 ships, 12 freighter motherships of every yard included, were byte-identical before and after the armed ones.
 
 ## Not proven yet
 
@@ -21,7 +22,8 @@ The motherships are finished as asked. Checked so far:
 - The new motherships have not been through a glTF validator. They use the same exporter as Grubb's.
 - No export of the mothership has been opened in a game engine.
 - The app has only been run on that one PC: not on Linux or macOS, and not on a weak graphics card.
-- The single-file Windows build from `dotnet publish` has not been tried on Windows.
+- The single-file Windows build from `dotnet publish` runs on that PC, but has not been tried on one without .NET.
+- Turrets are part of the hull mesh. They have sockets, but nothing turns.
 - The hangar was tested with a box, not with a real craft model.
 - The broad test body is 1 m across and 2.1 m tall. Larger characters may not fit through doors (1.3 m at the narrowest, 2.4 m high).
 - The walk from bridge to armoury is 46 to 52 m by the stairs. The lift is shorter but was not measured.
@@ -63,7 +65,7 @@ dotnet run -c Release --project src/BadDerelict.Cli -- render --family grubb --c
 dotnet publish src/BadDerelict.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o out/win
 ```
 
-The full test run takes several minutes. Add `--filter FullyQualifiedName~MothershipTests` for the mothership alone (under a minute).
+The full test run takes several minutes. Add `--filter FullyQualifiedName~MothershipTests` for the motherships alone (a few minutes).
 
 `--shot` lets you see what the app draws without touching it:
 
@@ -110,6 +112,8 @@ Cover every family and class with a few seeds, and every design that `list` show
 - Node names of the mothership are a promise to games. The README lists them and a test guards them.
 - Detail levels rerun the same build with `MeshBuilder.MinSize` set. Never skip random calls or solids by detail level: positions would drift apart.
 - A new yard's mothership derives from `MothershipYard`: override `Shape()`, call `Plan`, build the hull around the measures it returns, then `AtGate` and `Rooms`. Leave `mothership` out of `SeedDesigns`, or plain seeds change. `MothershipTests` picks up the new yard by itself; its slot for the front has to be called `nose` (or be named in `HangarFollowsTheCraft`).
+- An armed mothership derives from the unarmed one of its yard and borrows its helpers. Changing a helper changes both, so compare exports before and after. The armed ones draw from their own random stream (`war` in `MothershipYard`).
+- Long Choir and Kestrane parts far ahead easily end up in front of a gun near the stern. Turn or raise the gun; `GunsPointAwayFromTheShip` tells you which one.
 - The tower's side windows are low, at y 4.4. Roofs and armour beside it have to stay below about 3.75 or well away from it. `WindowsAreNotCovered` checks this.
 - The walls around the tower rooms are thin. Recessed bays there need a small `BayDepth`, or they open into the rooms.
 - Rendering a room can take half a minute. For geometry checks use `check`, not pictures.

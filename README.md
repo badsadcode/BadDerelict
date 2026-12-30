@@ -57,7 +57,7 @@ Without an interior, windows are framed glowing panels. With one, many of them b
 | Ship | Select with | Inside |
 |---|---|---|
 | Overtime | `--family grubb --class freighter` | Small crew. Two decks in the head, a tower with captain and bridge, and a long tube through the truss to the reactor |
-| Mothership | `--class freighter --design mothership` with any `--family` | Home for a crew of up to eight, with a dropship hangar. Built to be played in: see [below](#mothership) |
+| Mothership | `--design mothership` with `--class freighter` or `--class warship` and any `--family` | Home for a crew of up to eight, with a dropship hangar. Built to be played in: see [below](#mothership) |
 | Overdue Inspection | `--family halvorn --design bulk` | Three crew decks over cargo halls ([rooms](docs/interior.jpg), [from outside](docs/look-in.jpg)) |
 | Bill of Lading | `--family halvorn --design lifter` | Crew in the nose, reactor in the stern, a cargo passage between them |
 | Assembled warships | `--family halvorn --class warship` | Hangar, engine room, two or three crew decks and a bridge, on hulls big enough to hold them: roughly one seed in four. `survey` lists which |
@@ -128,6 +128,39 @@ The other slots depend on the yard. The first group of noses needs `hangar=bow`,
 | | `middle` | `keel`, `outriggers`, `carousel`, `magazines` |
 | | `stern` | `bank`, `cross`, `keep`, `cans` |
 | | `gear` | `radiators`, `pontoons`, `masts`, `fins` |
+
+### Armed
+
+![Armed motherships from Grubb, Kestrane, Choir and Halvorn, three seeds each](docs/motherships-armed.jpg)
+
+```bash
+dotnet run -c Release --project src/BadDerelict.Cli -- generate --family halvorn --class warship --design mothership --seed 6
+```
+
+`--class warship` builds the mothership for a fight, up to 170 m long. Rooms, markers, node names, `hangar` and `craft` work exactly as above. Hull and weapons are different, and so are the slots:
+
+| Yard | Slot | Options |
+|---|---|---|
+| Grubb | `nose` | `jaws`, `ram`, `gauntlet` / `breaker`, `dozer`, `rotary` |
+| | `hull` | `slabs`, `walls`, `magazine` |
+| | `stern` | `block`, `slab`, `stack`, `pods` |
+| | `guns` | `line`, `broadside`, `mortars`, `siege` |
+| Kestrane | `nose` | `mandibles`, `lance`, `crest` / `spear`, `trident`, `axe` |
+| | `hull` | `delta`, `cleaver`, `twinblade` |
+| | `stern` | `wedge`, `claw`, `stack`, `fan` |
+| | `guns` | `line`, `pinions`, `citadel`, `broadside` |
+| Choir | `nose` | `maw`, `fangs`, `crown` / `needle`, `scythe`, `hydra` |
+| | `hull` | `carapace`, `ring`, `swarm` |
+| | `heart` | `star`, `trio`, `lantern`, `bloom` |
+| | `guns` | `sting`, `pipes`, `spires`, `quills` |
+| Halvorn | `nose` | `anvils`, `portcullis`, `outworks` / `rails`, `bulldog`, `bastion` |
+| | `hull` | `keep`, `flankers`, `terraces` |
+| | `stern` | `bank`, `cross`, `keep`, `cans` |
+| | `guns` | `line`, `casemates`, `launchers`, `railgun` |
+
+Every gun leaves a socket where it fires from: `turret` and `point_defence` for guns that turn, `weapon` for those that do not. A `weapon` socket always has a free line of fire past the ship's own hull. The turrets are part of the hull mesh and do not move yet.
+
+### Files and names
 
 `generate` writes five files, all with the same node names:
 
@@ -224,7 +257,7 @@ dotnet run -c Release --project src/BadDerelict.Cli -- lineup --family halvorn -
 | `Core/Geometry` | Mesh builder, solids, sweeps, deterministic RNG |
 | `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays, vents and exposed guts |
 | `Core/Parts` | Engines, turrets, windows, machinery |
-| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined. The motherships work the same way: `MothershipYard` holds what they share, `GrubbMothership`, `KestraneMothership`, `ChoirMothership` and `HalvornMothership` the hulls |
+| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined. The motherships work the same way: `MothershipYard` holds what they share, `GrubbMothership`, `KestraneMothership`, `ChoirMothership` and `HalvornMothership` the hulls. Their armed versions are in `GrubbWarship` and so on, with the weapons in `MothershipArms` |
 | `Core/Interiors` | `Planner` is the vocabulary for placing rooms, `Layouts` has one method per kind of ship, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot. The mothership has its own `MothershipLayout`, `CrewedRooms` (stations that must exist), `MovingParts` and `DockCheck` |
 | `Core/Materials` | Palettes and procedural textures |
 | `Core/Export` | glTF, JSON, PNG |

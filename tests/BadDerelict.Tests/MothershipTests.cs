@@ -10,14 +10,16 @@ using BadDerelict.Render;
 
 namespace BadDerelict.Tests;
 
-/// <summary>What a game may rely on when it asks for a mothership, whatever the yard and the seed.</summary>
+/// <summary>What a game may rely on when it asks for a mothership, whatever the yard and the seed. "grubb" is the freighter, "grubb warship" the armed one.</summary>
 public class MothershipTests
 {
-    private static ShipModel Ship(string yard, ulong seed, int detail = 0, string? parts = null) => Family.Build(new(yard, ShipClass.Freighter, seed, "mothership", parts) { Detail = detail });
-    private static TheoryData<string, ulong> Each(int seeds) { var d = new TheoryData<string, ulong>(); foreach (var f in Family.All) for (ulong i = 1; i <= (ulong)seeds; i++) d.Add(f.Key, i); return d; }
+    private static ShipModel Ship(string yard, ulong seed, int detail = 0, string? parts = null) => Family.Build(new(yard.Split(' ')[0], Class(yard), seed, "mothership", parts) { Detail = detail });
+    private static ShipClass Class(string yard) => yard.EndsWith("warship") ? ShipClass.Warship : ShipClass.Freighter;
+    private static readonly string[] All = [.. Family.All.SelectMany(f => new[] { f.Key, f.Key + " warship" })];
+    private static TheoryData<string, ulong> Each(int seeds) { var d = new TheoryData<string, ulong>(); foreach (string y in All) for (ulong i = 1; i <= (ulong)seeds; i++) d.Add(y, i); return d; }
     public static TheoryData<string, ulong> Seeds() => Each(24);
     public static TheoryData<string, ulong> FewSeeds() => Each(6);
-    public static TheoryData<string> Yards() => new(Family.All.Select(f => f.Key));
+    public static TheoryData<string> Yards() => new(All);
     private static readonly string[] Required = ["bridge", "armoury", "workshop", "clone_bay", "mess_hall", "crew_quarters", "engine_room", "hangar", "stairs", "lift"];
     private static readonly string[] Always =
     [
@@ -33,7 +35,7 @@ public class MothershipTests
         for (int i = 0; i < m.Rooms.Count; i++) for (int j = 0; j < i; j++) Assert.False(m.Rooms[i].Box.Overlaps(m.Rooms[j].Box, .01f), $"{m.Rooms[i].Name} and {m.Rooms[j].Name}");
         foreach (var body in new[] { Body.Person, m.Body }) { var w = new Walker(m, body).Report(); Assert.True(w.Ok, JsonSerializer.Serialize(w)); }
         var dock = DockCheck.Run(s)!; Assert.True(dock.Ok, JsonSerializer.Serialize(dock)); Assert.InRange(dock.BridgeToArmoury!.Value, 5, 60); Assert.InRange(dock.ArmouryToHangar!.Value, 5, 30);
-        var (lo, hi) = s.Bounds(); Assert.InRange(hi.Z - lo.Z, 98, 150);
+        var (lo, hi) = s.Bounds(); Assert.InRange(hi.Z - lo.Z, 98, Class(yard) == ShipClass.Warship ? 170 : 150);
     }
 
     /// <summary>From just outside every room there has to be hull on the way to space.</summary>
@@ -97,6 +99,18 @@ public class MothershipTests
         Assert.True(new Renderer(s, 16).BackfaceRatio(15000) < .01f, "inside-out faces"); Assert.Contains(s.Sockets, k => k.Kind == "engine"); Assert.Single(s.Sockets, k => k.Kind == "hangar");
     }
 
+    public static TheoryData<string, ulong> ArmedSeeds() { var d = new TheoryData<string, ulong>(); foreach (var f in Family.All) for (ulong i = 1; i <= Guns; i++) d.Add(f.Key + " warship", i); return d; }
+    private const ulong Guns = 24;
+
+    /// <summary>The armed ones have something to fire, at every level of detail, and none of it is aimed at the ship itself.</summary>
+    [Theory] [MemberData(nameof(ArmedSeeds))]
+    public void GunsPointAwayFromTheShip(string yard, ulong seed)
+    {
+        var s = Ship(yard, seed); var guns = s.Sockets.Where(k => k.Kind is "weapon" or "turret" or "point_defence").ToList(); Assert.True(guns.Count >= 4, $"{guns.Count} guns"); Assert.Equal(guns, Ship(yard, seed, 1).Sockets.Where(k => k.Kind is "weapon" or "turret" or "point_defence"));
+        foreach (var g in guns.Where(g => g.Kind == "weapon")) Assert.True(s.Mesh.IsClear(g.Position + g.Direction * (g.Size * .5f + .3f), g.Direction, 200), $"{string.Join(",", s.Parts.Values)}: weapon at {g.Position} is blocked");
+        foreach (var g in guns) Assert.False(s.Interior!.Rooms.Any(r => r.Box.Contains(g.Position)), $"gun at {g.Position} is indoors");
+    }
+
     [Theory] [MemberData(nameof(Yards))]
     public void SeedsChangeTheOutline(string yard)
     {
@@ -107,11 +121,11 @@ public class MothershipTests
     [Theory] [MemberData(nameof(Yards))]
     public void HasToBeAskedFor(string yard)
     {
-        var f = Family.Find(yard); Assert.Contains("mothership", f.Designs(ShipClass.Freighter)); Assert.DoesNotContain("mothership", f.SeedDesigns(ShipClass.Freighter));
+        var f = Family.Find(yard.Split(' ')[0]); Assert.Contains("mothership", f.Designs(Class(yard))); Assert.DoesNotContain("mothership", f.SeedDesigns(Class(yard)));
         Assert.Throws<ArgumentException>(() => Ship(yard, 1, 0, "craft=90x9x4")); Assert.Throws<ArgumentException>(() => Ship(yard, 1, 0, "hangar=roof")); Assert.Throws<ArgumentException>(() => Ship(yard, 1, 0, "wheels=4"));
     }
 
-    public static TheoryData<string, string> Crafts() { var d = new TheoryData<string, string>(); foreach (var f in Family.All) foreach (string c in new[] { "13x9.4x4.4", "8x5x2.5", "18x14x4.5", "16x6x3" }) d.Add(f.Key, c); return d; }
+    public static TheoryData<string, string> Crafts() { var d = new TheoryData<string, string>(); foreach (string y in All) foreach (string c in new[] { "13x9.4x4.4", "8x5x2.5", "18x14x4.5", "16x6x3" }) d.Add(y, c); return d; }
 
     /// <summary>Every nose has to stay out of the way, so all of them are tried with every craft.</summary>
     [Theory] [MemberData(nameof(Crafts))]
@@ -148,7 +162,7 @@ public class MothershipTests
     public void FilesShareTheirNodeNames(string yard)
     {
         static List<string> Names(byte[] glb) => JsonDocument.Parse(Encoding.UTF8.GetString(glb, 20, BitConverter.ToInt32(glb, 12))).RootElement.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("name").GetString()!).ToList();
-        var a = Names(GlbExporter.Write(Ship(yard, 1), 16)); var other = Names(GlbExporter.Write(Ship(yard == "grubb" ? "choir" : "grubb", 2), 16)); // names hold across yards too
+        var a = Names(GlbExporter.Write(Ship(yard, 1), 16)); var other = Names(GlbExporter.Write(Ship(yard == "grubb" ? "choir warship" : "grubb", 2), 16)); // names hold across yards too
         Assert.Equal(a, Names(GlbExporter.Write(Ship(yard, 1, 1), 16))); Assert.Equal(a.Count, a.Distinct().Count());
         foreach (string n in new[] { "hull", "rooms", "movers", "sockets", "hangar_door_upper", "hangar_door_lower", "lift_car", "room_bridge" }.Concat(Always)) { Assert.Contains(n, a); Assert.Contains(n, other); }
         Assert.Equal(a.Where(n => n.StartsWith("door_") || n.StartsWith("room_")).Order(), other.Where(n => n.StartsWith("door_") || n.StartsWith("room_")).Order());

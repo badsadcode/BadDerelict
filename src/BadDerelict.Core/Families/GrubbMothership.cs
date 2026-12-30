@@ -14,20 +14,20 @@ namespace BadDerelict.Core.Families;
 /// </summary>
 public sealed partial class Grubb
 {
-    private const string Hauling = "hauler";
-    public override IReadOnlyList<string> Designs(ShipClass c) => c == ShipClass.Freighter ? [Hauling, Mothership] : [];
-    /// <summary>A plain seed still gives a hauler. The mothership has to be asked for.</summary>
-    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c == ShipClass.Freighter ? [Hauling] : [];
-    protected override ShipModel BuildDesign(ShipRecipe r) => r.Design == Mothership ? new Tender(r).Build() : base.BuildDesign(r);
+    private const string Hauling = "hauler", Breaking = "breaker";
+    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Freighter => [Hauling, Mothership], ShipClass.Warship => [Breaking, Mothership], _ => [] };
+    /// <summary>A plain seed still gives a hauler or a breaker. The mothership has to be asked for.</summary>
+    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Freighter => [Hauling], ShipClass.Warship => [Breaking], _ => [] };
+    protected override ShipModel BuildDesign(ShipRecipe r) => r.Design != Mothership ? base.BuildDesign(r) : r.Class == ShipClass.Warship ? new Bailiff(r).Build() : new Tender(r).Build();
 
-    private sealed class Tender(ShipRecipe recipe) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("grubbpaint")).WithWalls(0xB3A27C, 0x4A4238, 0x6A3420), Christened, 14)
+    private class Tender(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("grubbpaint")).WithWalls(0xB3A27C, 0x4A4238, 0x6A3420), names ?? Christened, 14)
     {
         private static readonly string[] Christened =
         [
             "Zero Hours", "Night Shift", "Double Booked", "Time and a Half", "Lunch Is Cancelled", "On Call", "Unpaid Leave", "Notice Period", "Expenses Pending", "Company Car", "Casual Friday", "Mandatory Fun",
             "Team Player", "Performance Review", "Working Weekend", "Out to Lunch", "Travel Not Included", "Cash in Hand",
         ];
-        private Style st = null!;
+        protected Style st = null!;
 
         protected override void Shape()
         {
@@ -59,22 +59,22 @@ public sealed partial class Grubb
         }
 
         /// <summary>The yard's usual cross-section, scaled at each (z, scale).</summary>
-        private static Hull Box(float w, float top, float bot, params (float z, float k)[] at) => Hull.FromStations(at.Select(q =>
+        protected static Hull Box(float w, float top, float bot, params (float z, float k)[] at) => Hull.FromStations(at.Select(q =>
         {
             float m = (top + bot) / 2, t = m + (top - m) * q.k, u = m - (m - bot) * q.k, x = w * q.k, c = MathF.Min(1.1f, (t - u) * .16f); return new[] { q.z, x * .78f, t, x * .975f, t - c, x, m, x * .975f, u + c, x * .7f, u };
         }).ToArray());
 
         /// <summary>Panels a hull according to the level of detail.</summary>
-        private void Plated(Hull h, string id, float busy = 1, Surf main = Surf.Hull)
+        protected void Plated(Hull h, string id, float busy = 1, Surf main = Surf.Hull)
         {
             var s = Simple(st with { Main = main });
             DressAll(b, h, rng.Fork(id), s, h.Z0, h.Z1, Fine ? new() { [Hull.Top] = s with { Bay = busy }, [Hull.Bottom] = s with { Bay = busy }, [1] = s with { Bay = .12f, Vent = .1f } } : null);
         }
-        private void Ends(Hull h, bool bow = true, bool stern = true) { if (stern) h.Cap(b, false, Surf.Dark, Surf.Mech, (.08f, .3f), (.14f, -.4f)); if (bow) h.Cap(b, true, Surf.Hull, Surf.Mech, (.1f, .4f), (.2f, .4f), (.24f, -.5f)); }
-        private void Engine(float x, float y, float z, float r) { b.Cylinder(Surf.Mech, V(x, y, z - .4f), V(x, y, z + 1.6f), r * .85f, 20); if (Detail < 2) b.At(V(x, y, z), () => ShipParts.Bell(b, r, r * 1.7f, Fine ? 28 : 12)); else b.Cylinder(Surf.Dark, V(x, y, z - r * 1.6f), V(x, y, z), r, 12); ship.Socket("engine", V(x, y, z - r * 1.7f), -Vector3.UnitZ, r); }
+        protected void Ends(Hull h, bool bow = true, bool stern = true) { if (stern) h.Cap(b, false, Surf.Dark, Surf.Mech, (.08f, .3f), (.14f, -.4f)); if (bow) h.Cap(b, true, Surf.Hull, Surf.Mech, (.1f, .4f), (.2f, .4f), (.24f, -.5f)); }
+        protected void Engine(float x, float y, float z, float r) { b.Cylinder(Surf.Mech, V(x, y, z - .4f), V(x, y, z + 1.6f), r * .85f, 20); if (Detail < 2) b.At(V(x, y, z), () => ShipParts.Bell(b, r, r * 1.7f, Fine ? 28 : 12)); else b.Cylinder(Surf.Dark, V(x, y, z - r * 1.6f), V(x, y, z), r, 12); ship.Socket("engine", V(x, y, z - r * 1.7f), -Vector3.UnitZ, r); }
 
         /// <summary>Heavy frame around the hangar opening, with work lights.</summary>
-        private void Portal(MothershipPlan p, float skin)
+        protected void Portal(MothershipPlan p, float skin)
         {
             float w = p.GateWide, h = p.GateTall, z0 = skin - 1.2f, z1 = skin;
             b.Both(() => { b.Beam(Surf.Accent, V(w / 2 + .55f, Low + h / 2, z0), V(w / 2 + .55f, Low + h / 2, z1), 1, h + 2, .12f); for (int i = 0; i < 4; i++) b.Beam(Surf.Dark, V(w / 2 + .55f, Low + h * (i + .5f) / 4, z1), V(w / 2 + .55f, Low + h * (i + .5f) / 4, z1 + .05f), .7f, h * .09f, 0); });
@@ -83,7 +83,7 @@ public sealed partial class Grubb
         }
 
         /// <summary>Plates, ribs and hatches on the flat front of the house, for noses that do not cover it.</summary>
-        private void Bulkhead(float hw, float roof, float keel, float z)
+        protected void Bulkhead(float hw, float roof, float keel, float z)
         {
             float h = roof - keel, m = (roof + keel) / 2; var c = rng.Fork("bulkhead");
             b.Both(() =>
@@ -94,7 +94,7 @@ public sealed partial class Grubb
         }
 
         /// <summary>What sticks out past a hangar that opens forward. All of it stays clear of the way out.</summary>
-        private void Bow(string kind, Rng r, MothershipPlan p, float gw, float end)
+        protected void Bow(string kind, Rng r, MothershipPlan p, float gw, float end)
         {
             float clear = MathF.Max(gw, p.GateWide / 2 + 1.2f);
             switch (kind)
@@ -124,7 +124,7 @@ public sealed partial class Grubb
         }
 
         /// <summary>The ship ahead of a hangar that opens to the side.</summary>
-        private void Snout(string kind, Rng r, float hw, float roof, float keel, float end)
+        protected void Snout(string kind, Rng r, float hw, float roof, float keel, float end)
         {
             float len = r.Range(11, 21), m = (roof + keel) / 2, h = roof - keel;
             switch (kind)
@@ -145,7 +145,7 @@ public sealed partial class Grubb
             }
         }
 
-        private Hull Tower(Rng r, MothershipPlan p)
+        protected Hull Tower(Rng r, MothershipPlan p)
         {
             float t = p.Tower + r.Range(.9f, 1.2f), y = Low + 2 * Planner.Pitch, top = y + r.Range(3.7f, 4.4f), z1 = p.Bridge + 1.5f, rake = r.Range(-.4f, .9f);
             var h = Hull.FromStations([-10.4f, t * .72f, top - .5f, t * .96f, top - 1, t, y + 1.2f, t, y - 1.4f], [-8.9f, t * .78f, top, t * .985f, top - .7f, t + .1f, y + 1.2f, t + .1f, y - 1.4f], [z1 - 2, t * .78f, top, t * .985f, top - .7f, t + .1f, y + 1.2f, t + .1f, y - 1.4f], [z1, t * .76f, top - .1f, t * .97f, top - .7f, t, y + 1.2f, t, y - 1.4f]);
@@ -157,7 +157,7 @@ public sealed partial class Grubb
         }
 
         /// <summary>Whatever hangs around the passage between house and engine.</summary>
-        private void Middle(string kind, Rng r, float front, float back)
+        protected void Middle(string kind, Rng r, float front, float back)
         {
             float y = Low + 1.4f, len = front - back, zc = (front + back) / 2; var c = rng.Fork("cargo");
             if (kind == "hull")
@@ -195,7 +195,7 @@ public sealed partial class Grubb
         }
 
         /// <summary>The engine room's hull and the engines. Returns where the hull ends.</summary>
-        private float Stern(string kind, Rng r, float e0, float e1)
+        protected float Stern(string kind, Rng r, float e0, float e1)
         {
             float top = Low + MothershipPlan.EngineTall + 1.4f, bot = Low - 1.9f, z0 = e0 - 1.6f, z1 = e1 + 1.6f, w = MothershipPlan.EngineHalf + 1.6f, m = (top + bot) / 2;
             switch (kind)
@@ -226,7 +226,7 @@ public sealed partial class Grubb
         }
 
         /// <summary>The one large thing bolted on last.</summary>
-        private void Gear(string kind, Rng r, MothershipPlan p, float roof, float h0, float e0, float e1, float hw)
+        protected void Gear(string kind, Rng r, MothershipPlan p, float roof, float h0, float e0, float e1, float hw)
         {
             float top = Low + MothershipPlan.EngineTall, len = r.Range(10, 17), zm = (h0 + e1) / 2;
             void Sail(Vector3 n, Vector3 root, Vector3 tip, float chord) { b.Blade(Surf.Dark, n, (root + V(0, 0, chord / 2), root - V(0, 0, chord / 2), .7f), (tip + V(0, 0, chord * .32f), tip - V(0, 0, chord * .5f), .4f)); for (int i = 0; i < 6; i++) { float t = (i + .5f) / 6 - .5f; b.Beam(i % 3 == 2 ? Surf.Accent : Surf.Metal, Vector3.Lerp(root, tip, .06f) + V(0, 0, -t * chord * .9f), Vector3.Lerp(root, tip, .94f) + V(0, 0, -t * chord * .74f - chord * .08f), .9f, .5f, .1f); } }
@@ -245,7 +245,7 @@ public sealed partial class Grubb
         }
 
         /// <summary>Numbers, thrusters and navigation lights.</summary>
-        private void Trim(MothershipPlan p, Hull house, float hw, float roof)
+        protected void Trim(MothershipPlan p, Hull house, float hw, float roof)
         {
             if (Detail < 2) FlankMarking(b, house, $"T-{Number}", -16.5f, Low - .3f, 1.5f, .2f);
             b.Both(() => { b.With(house.FrameAt(0, .5f, -19.5f, .1f), () => ShipParts.RcsBlock(b, 1.4f)); });

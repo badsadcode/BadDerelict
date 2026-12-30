@@ -13,14 +13,14 @@ namespace BadDerelict.Core.Families;
 /// </summary>
 public sealed partial class Halvorn
 {
-    private sealed class Bastion(ShipRecipe recipe) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("halvornpaint")).WithWalls(0x8A8F94, 0x33373C, 0x3C4650), Christened, 15)
+    private class Bastion(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("halvornpaint")).WithWalls(0x8A8F94, 0x33373C, 0x3C4650), names ?? Christened, 15)
     {
         private static readonly string[] Christened =
         [
             "Load Bearing", "Previous Tenants", "Standing Order", "Thick Skin", "House Rules", "No Vacancies", "Solid Objection", "Permanent Address", "Weather Permitting", "Second Opinion", "Quiet Hours", "Structural Concerns",
             "Home Advantage", "Stubborn as Policy", "Foregone Conclusion", "Heavy Sleeper",
         ];
-        private static readonly Style Plate = new() { Panel = 6.5f, Plate = 3, Flat = .8f, Bay = .14f, Vent = .16f, Hatch = .08f, PlateHeight = .2f, Gap = .09f, BayDepth = .6f, Split = .75f, AltChance = .06f, TintSpread = .17f, Louvre = Surf.Dark };
+        protected static readonly Style Plate = new() { Panel = 6.5f, Plate = 3, Flat = .8f, Bay = .14f, Vent = .16f, Hatch = .08f, PlateHeight = .2f, Gap = .09f, BayDepth = .6f, Split = .75f, AltChance = .06f, TintSpread = .17f, Louvre = Surf.Dark };
 
         protected override void Shape()
         {
@@ -49,24 +49,24 @@ public sealed partial class Halvorn
         }
 
         /// <summary>Armour plates on every band except <paramref name="open"/>, where machinery shows.</summary>
-        private void Bare(Hull h, string id, int[] open, float bay = .5f)
+        protected void Bare(Hull h, string id, int[] open, float bay = .5f)
         {
             var s = Simple(Plate with { BayDepth = bay }); var r = rng.Fork(id + "guts"); ulong side = r.NextU64();
             DressAll(b, h, rng.Fork(id), s, h.Z0, h.Z1, open.ToDictionary(k => k, _ => Fine ? (Style?)null : s with { Main = Surf.Mech, Plate = 0 })); if (!Fine) return;
             foreach (int k in open) if (k < 0) h.Guts(b, r, k, h.Z0, h.Z1, 4, .4f, 0); else b.Both(() => h.Guts(b, new Rng(side + (ulong)k), k, h.Z0, h.Z1, 3, .4f, .12f));
         }
-        private void Ends(Hull h) { foreach (bool bow in new[] { false, true }) h.Cap(b, bow, Surf.Hull, Surf.Mech, (.06f, .3f), (.12f, .3f), (.16f, -.6f)); }
+        protected void Ends(Hull h) { foreach (bool bow in new[] { false, true }) h.Cap(b, bow, Surf.Hull, Surf.Mech, (.06f, .3f), (.12f, .3f), (.16f, -.6f)); }
         /// <summary>One piece of armour, plated all round.</summary>
-        private Hull Slab(string id, float busy, Surf main, params float[][] stations) { var h = Hull.FromStations(stations); var s = Simple(Plate with { Main = main, Bay = busy }); DressAll(b, h, rng.Fork(id), s, h.Z0, h.Z1); Ends(h); return h; }
+        protected Hull Slab(string id, float busy, Surf main, params float[][] stations) { var h = Hull.FromStations(stations); var s = Simple(Plate with { Main = main, Bay = busy }); DressAll(b, h, rng.Fork(id), s, h.Z0, h.Z1); Ends(h); return h; }
         /// <summary>Six-sided block with broad shoulders and a narrower foot, bevelled at both ends.</summary>
-        private Hull Block(string id, float x, float top, float bot, float z0, float z1, float taper = .85f, float busy = .14f, Surf main = Surf.Hull)
+        protected Hull Block(string id, float x, float top, float bot, float z0, float z1, float taper = .85f, float busy = .14f, Surf main = Surf.Hull)
         {
             float bev = MathF.Min(2.2f, (z1 - z0) * .2f), h = top - bot; float[] S(float z, float k) { float m = (top + bot) / 2, t = m + h / 2 * k, u = m - h / 2 * k; return [z, x * .72f * k, t, x * k, t - h * .22f, x * k, u + h * .3f, x * .74f * k, u]; }
             return Slab(id, busy, main, S(z0, .9f), S(z0 + bev, 1), S(z1 - bev, 1), S(z1, taper));
         }
 
         /// <summary>Drive can: heavy sleeve, bands and a short bell.</summary>
-        private void Can(float x, float y, float z, float r)
+        protected void Can(float x, float y, float z, float r)
         {
             b.At(V(x, y, z), () =>
             {
@@ -78,7 +78,7 @@ public sealed partial class Halvorn
         }
 
         /// <summary>Blast frame around the hangar opening: stacked jambs, a deep lintel and lamps.</summary>
-        private void Portal(MothershipPlan p, float skin)
+        protected void Portal(MothershipPlan p, float skin)
         {
             float w = p.GateWide, h = p.GateTall, z = skin - 1.9f;
             b.Both(() =>
@@ -90,7 +90,7 @@ public sealed partial class Halvorn
             b.Beam(Surf.Hull, V(0, Low + h + .75f, z), V(0, Low + h + .75f, skin - .01f), w + .1f, 1.4f, .14f); b.Beam(Surf.Hull, V(0, Low - .7f, z), V(0, Low - .7f, skin - .01f), w + .1f, 1.3f, .14f);
         }
 
-        private Hull Tower(Rng r, MothershipPlan p)
+        protected Hull Tower(Rng r, MothershipPlan p)
         {
             float t = p.Tower, y = Low + 2 * Planner.Pitch, top = y + r.Range(4.1f, 4.7f), z1 = p.Bridge + 1.5f;
             var h = Hull.FromStations([-10.6f, t * .7f, top - .6f, t + .5f, top - 1.3f, t + .7f, y + .8f, t + 1.5f, y + .2f, t + 1.6f, y - 1.6f], [-9.2f, t * .8f, top, t + .75f, top - .8f, t + .85f, y + .8f, t + 1.6f, y + .2f, t + 1.7f, y - 1.6f], [z1 - 1.6f, t * .8f, top, t + .75f, top - .8f, t + .85f, y + .8f, t + 1.6f, y + .2f, t + 1.7f, y - 1.6f], [z1, t * .78f, top - .2f, t + .5f, top - .9f, t + .6f, y + .8f, t + 1.2f, y + .2f, t + 1.3f, y - 1.6f]);
@@ -104,7 +104,7 @@ public sealed partial class Halvorn
         }
 
         /// <summary>Armour lying on the roof and along the eaves. It stays above the windows and clear of the tower.</summary>
-        private void Armour(string kind, Rng r, MothershipPlan p, float w, float roof, float keel, float h0, float front)
+        protected void Armour(string kind, Rng r, MothershipPlan p, float w, float roof, float keel, float h0, float front)
         {
             const float sill = 3.75f; // anything next to the tower stays below its windows
             float t = p.Tower + 1.9f, back = h0 - 1; var c = rng.Fork("armour");
@@ -130,7 +130,7 @@ public sealed partial class Halvorn
         }
 
         /// <summary>Around a hangar that opens forward. Everything stays outside the doors and the way out.</summary>
-        private void Prow(string kind, Rng r, MothershipPlan p, float g, float end)
+        protected void Prow(string kind, Rng r, MothershipPlan p, float g, float end)
         {
             float x = MathF.Max(g, p.GateWide / 2 + 1.7f), top = Low + p.HangarTall + 1.7f, len;
             switch (kind)
@@ -149,7 +149,7 @@ public sealed partial class Halvorn
         }
 
         /// <summary>Ahead of a hangar that opens to the side.</summary>
-        private void Nose(string kind, Rng r, float w, float roof, float keel, float end)
+        protected void Nose(string kind, Rng r, float w, float roof, float keel, float end)
         {
             float len = r.Range(12, 20), m = (roof + keel) / 2;
             switch (kind)
@@ -175,10 +175,10 @@ public sealed partial class Halvorn
             }
         }
 
-        private void Whiskers(float z, float y, float w, float h, int n, float len) { var r = rng.Fork("whiskers"); for (int i = 0; i < n; i++) { float x = r.Range(-w, w), yy = y + r.Range(-h, h), l = len * r.Range(.4f, 1); b.Cylinder(Surf.Dark, V(x, yy, z - 3), V(x, yy, z + l * .3f), .28f, 8); b.Cylinder(Surf.Metal, V(x, yy, z), V(x, yy, z + l), .12f, 6); } }
+        protected void Whiskers(float z, float y, float w, float h, int n, float len) { var r = rng.Fork("whiskers"); for (int i = 0; i < n; i++) { float x = r.Range(-w, w), yy = y + r.Range(-h, h), l = len * r.Range(.4f, 1); b.Cylinder(Surf.Dark, V(x, yy, z - 3), V(x, yy, z + l * .3f), .28f, 8); b.Cylinder(Surf.Metal, V(x, yy, z), V(x, yy, z + l), .12f, 6); } }
 
         /// <summary>Around the passage between house and engine.</summary>
-        private void Middle(string kind, Rng r, float back, float front)
+        protected void Middle(string kind, Rng r, float back, float front)
         {
             float y = Low + 1.4f, len = front - back; var c = rng.Fork("middle");
             // The passage runs through a gallery of pipes
@@ -212,7 +212,7 @@ public sealed partial class Halvorn
             }
         }
 
-        private void Stern(string kind, Rng r, float e0, float e1)
+        protected void Stern(string kind, Rng r, float e0, float e1)
         {
             float half = MothershipPlan.EngineHalf, top = Low + MothershipPlan.EngineTall, w = half + 1.5f, m = Low + MothershipPlan.EngineTall / 2, z0 = e0 - 1.6f, z1 = e1 + 1.6f;
             // Reactor block: machinery with a lid and a sole that overhang it
@@ -248,7 +248,7 @@ public sealed partial class Halvorn
             }
         }
 
-        private void Gear(string kind, Rng r, MothershipPlan p, float roof, float h0, float e0, float e1)
+        protected void Gear(string kind, Rng r, MothershipPlan p, float roof, float h0, float e0, float e1)
         {
             float top = Low + MothershipPlan.EngineTall + 1.6f, zm = (h0 + e1) / 2, w = MothershipPlan.EngineHalf + 1.5f, size = r.Range(8, 14);
             switch (kind)

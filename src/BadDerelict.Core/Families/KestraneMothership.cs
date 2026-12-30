@@ -13,20 +13,20 @@ namespace BadDerelict.Core.Families;
 /// </summary>
 public sealed partial class Kestrane
 {
-    private const string Running = "runner";
-    public override IReadOnlyList<string> Designs(ShipClass c) => c == ShipClass.Freighter ? [Running, Mothership] : [];
-    /// <summary>A plain seed still gives a runner. The mothership has to be asked for.</summary>
-    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c == ShipClass.Freighter ? [Running] : [];
-    protected override ShipModel BuildDesign(ShipRecipe r) => r.Design == Mothership ? new Eyrie(r).Build() : base.BuildDesign(r);
+    private const string Running = "runner", Dreading = "dreadnought";
+    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Freighter => [Running, Mothership], ShipClass.Warship => [Dreading, Mothership], _ => [] };
+    /// <summary>A plain seed still gives a runner or a dreadnought. The mothership has to be asked for.</summary>
+    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Freighter => [Running], ShipClass.Warship => [Dreading], _ => [] };
+    protected override ShipModel BuildDesign(ShipRecipe r) => r.Design != Mothership ? base.BuildDesign(r) : r.Class == ShipClass.Warship ? new Raptor(r).Build() : new Eyrie(r).Build();
 
-    private sealed class Eyrie(ShipRecipe recipe) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("kestranepaint")).WithWalls(0x7C848C, 0x24282E, 0x5E1A1E), Christened, 13)
+    private class Eyrie(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("kestranepaint")).WithWalls(0x7C848C, 0x24282E, 0x5E1A1E), names ?? Christened, 13)
     {
         private static readonly string[] Christened =
         [
             "Plausible Deniability", "Just Visiting", "Prior Engagement", "Polite Refusal", "Uninvited", "Second Warning", "Nothing Personal", "Final Draft", "Short Notice", "Sharp Practice", "Unlisted Number", "House Call",
             "Good Neighbours", "Strongly Worded", "Exit Interview", "Ask Nicely",
         ];
-        private static readonly Style Skin = Sleek with { Panel = 4.8f, PlateHeight = .11f, Gap = .06f, BayDepth = .5f, Bay = .1f, Vent = .09f };
+        protected static readonly Style Skin = Sleek with { Panel = 4.8f, PlateHeight = .11f, Gap = .06f, BayDepth = .5f, Bay = .1f, Vent = .09f };
 
         protected override void Shape()
         {
@@ -58,17 +58,17 @@ public sealed partial class Kestrane
             Rooms(p, house, tower, skin, V(.82f, .9f, 1));
         }
 
-        private void Plated(Hull h, string id, Surf main = Surf.Hull, bool stripe = true, float bay = .4f)
+        protected void Plated(Hull h, string id, Surf main = Surf.Hull, bool stripe = true, float bay = .4f)
         {
             var s = Simple(Skin with { Main = main, BayDepth = bay }); DressAll(b, h, rng.Fork(id), s, h.Z0, h.Z1, stripe && main == Surf.Hull ? new() { [Hull.Top] = s with { Main = Surf.Accent, AltChance = 0 }, [Hull.Bottom] = s with { Bay = Fine ? .8f : 0 } } : null);
         }
-        private void Ends(Hull h, bool bow = true, bool stern = true) { if (stern) h.Cap(b, false, Surf.Dark, Surf.Mech, (.08f, .3f), (.14f, -.7f)); if (bow) h.Cap(b, true, Surf.Metal, Surf.Dark, (.12f, .15f)); }
+        protected void Ends(Hull h, bool bow = true, bool stern = true) { if (stern) h.Cap(b, false, Surf.Dark, Surf.Mech, (.08f, .3f), (.14f, -.7f)); if (bow) h.Cap(b, true, Surf.Metal, Surf.Dark, (.12f, .15f)); }
         /// <summary>Six-point blade section: ridge, shoulder, chine, shoulder, keel.</summary>
-        private static float[] Edge(float z, float x, float y, float h, float bias = 1) => [z, x * .22f, y + h, x * .66f, y + h * .62f, x, y, x * .62f, y - h * .7f * bias, x * .2f, y - h * bias];
-        private void Slot(float x, float y, float z, float w, float h) { float l = MathF.Min(w, h) * 1.1f; if (Detail < 2) b.At(V(x, y, z), () => ShipParts.SlotThruster(b, w, h, l, Fine ? 4 : 0)); else b.Beam(Surf.Dark, V(x, y, z - l), V(x, y, z), w, h); ship.Socket("engine", V(x, y, z - l), -Vector3.UnitZ, h / 2); }
+        protected static float[] Edge(float z, float x, float y, float h, float bias = 1) => [z, x * .22f, y + h, x * .66f, y + h * .62f, x, y, x * .62f, y - h * .7f * bias, x * .2f, y - h * bias];
+        protected void Slot(float x, float y, float z, float w, float h) { float l = MathF.Min(w, h) * 1.1f; if (Detail < 2) b.At(V(x, y, z), () => ShipParts.SlotThruster(b, w, h, l, Fine ? 4 : 0)); else b.Beam(Surf.Dark, V(x, y, z - l), V(x, y, z), w, h); ship.Socket("engine", V(x, y, z - l), -Vector3.UnitZ, h / 2); }
 
         /// <summary>Angular frame around the hangar opening, deep enough to reach back into a sloping flank.</summary>
-        private void Portal(MothershipPlan p, float skin, float deep)
+        protected void Portal(MothershipPlan p, float skin, float deep)
         {
             float w = p.GateWide, h = p.GateTall, z = skin - deep;
             b.Both(() =>
@@ -80,7 +80,7 @@ public sealed partial class Kestrane
         }
 
         /// <summary>Low blister with the bridge in it. Cheek blades and a brow lean forward over the viewport.</summary>
-        private Hull Tower(Rng r, MothershipPlan p)
+        protected Hull Tower(Rng r, MothershipPlan p)
         {
             float t = p.Tower, y = Low + 2 * Planner.Pitch, top = y + r.Range(3.8f, 4.7f), z1 = p.Bridge + 1.5f; float[] S(float z, float k, float lift) => [z, t * .45f * k, top + lift, (t + .65f) * k, y + 3.25f + lift, (t + 1.3f) * k, y + .4f, (t + 2.4f) * k, y - 1.8f];
             var h = Hull.FromStations(S(-17, .5f, -2.4f), S(-9.3f, 1, 0), S(z1 - 4, 1, 0), S(z1, .985f, -.25f)); Plated(h, "tower", bay: .25f); // thin walls: a deeper recess would reach the rooms
@@ -92,7 +92,7 @@ public sealed partial class Kestrane
         }
 
         /// <summary>Around a hangar that opens forward. Everything stays outside the doors and the way out.</summary>
-        private void Prow(string kind, Rng r, MothershipPlan p, float g, float roof, float end)
+        protected void Prow(string kind, Rng r, MothershipPlan p, float g, float roof, float end)
         {
             float x = MathF.Max(g, p.GateWide / 2 + 1.7f), top = Low + p.HangarTall + 2, len = r.Range(9, 17);
             switch (kind)
@@ -119,7 +119,7 @@ public sealed partial class Kestrane
         }
 
         /// <summary>Ahead of a hangar that opens to the side.</summary>
-        private void Nose(string kind, Rng r, float w, float roof, float keel, float end, Func<float, float, float, float, float[]> S)
+        protected void Nose(string kind, Rng r, float w, float roof, float keel, float end, Func<float, float, float, float, float[]> S)
         {
             float len = r.Range(15, 26), m = -.5f;
             float[] Tip(float z, float k = 1) => [z, .1f * k, m + .3f * k, .25f * k, m + .2f * k, .35f * k, m, .25f * k, m - .2f * k, .1f * k, m - .3f * k];
@@ -144,7 +144,7 @@ public sealed partial class Kestrane
         }
 
         /// <summary>Around the passage between house and engine. There is always a spine; the seed decides how much more.</summary>
-        private void Middle(string kind, Rng r, float back, float front)
+        protected void Middle(string kind, Rng r, float back, float front)
         {
             float y = Low + 1.4f, len = front - back; var c = rng.Fork("middle"); bool bare = kind == "ribs"; float k = kind == "spine" ? r.Range(1.25f, 1.7f) : 1;
             float[] Spine(float z, float q) => [z, 1.6f * q, y + 3.1f * q, 3.3f * q, y + 1.9f * q, 4.7f * q, y, 3.3f * q, y - 1.9f * q, 1.4f * q, y - 3 * q];
@@ -174,7 +174,7 @@ public sealed partial class Kestrane
             }
         }
 
-        private void Stern(string kind, Rng r, float e0, float e1)
+        protected void Stern(string kind, Rng r, float e0, float e1)
         {
             float half = MothershipPlan.EngineHalf, top = Low + MothershipPlan.EngineTall, m = Low + MothershipPlan.EngineTall / 2, w = (half + .4f) / .8f, z0 = e0 - 1.6f, z1 = e1 + 1.6f;
             float[] S(float z, float x, float up, float dn, float k = 1) => [z, x * .36f * k, m + (top - m + 1.6f + up) * k, x * .84f * k, m + (top - m + .3f) * k, x * k, m, x * .84f * k, m - (m - Low + .5f) * k, x * .36f * k, m - (m - Low + 1.9f + dn) * k];
@@ -201,7 +201,7 @@ public sealed partial class Kestrane
             void Block(float up, float dn) { var h = Hull.FromStations(S(z0, w, up, dn), S(z0 + 6, w * 1.03f, up, dn), S(z1, w, up * .4f, dn * .3f), S(z1 + 8, w, -1, -1, .5f)); Plated(h, "drive"); Ends(h); Machinery("drive", V(0, m, z0), w * 1.3f, 6.5f, .8f); }
         }
 
-        private void Wings(string kind, Rng r, float e0, float e1, float h0)
+        protected void Wings(string kind, Rng r, float e0, float e1, float h0)
         {
             float top = Low + MothershipPlan.EngineTall, m = Low + MothershipPlan.EngineTall / 2, span = r.Range(13, 21), sweep = r.Range(5, 12), room = h0 - 9 - e1; sweep = MathF.Min(sweep, room - 4);
             // A wing with a coloured tip that leads

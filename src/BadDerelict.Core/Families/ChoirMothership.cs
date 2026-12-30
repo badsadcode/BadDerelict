@@ -13,13 +13,13 @@ namespace BadDerelict.Core.Families;
 /// </summary>
 public sealed partial class Choir
 {
-    private const string Bearing = "bearer";
-    public override IReadOnlyList<string> Designs(ShipClass c) => c == ShipClass.Freighter ? [Bearing, Mothership] : [];
-    /// <summary>A plain seed still gives a bearer. The mothership has to be asked for.</summary>
-    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c == ShipClass.Freighter ? [Bearing] : [];
-    protected override ShipModel BuildDesign(ShipRecipe r) => r.Design == Mothership ? new Matron(r).Build() : base.BuildDesign(r);
+    private const string Bearing = "bearer", Towering = "cathedral";
+    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Freighter => [Bearing, Mothership], ShipClass.Warship => [Towering, Mothership], _ => [] };
+    /// <summary>A plain seed still gives a bearer or a cathedral. The mothership has to be asked for.</summary>
+    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Freighter => [Bearing], ShipClass.Warship => [Towering], _ => [] };
+    protected override ShipModel BuildDesign(ShipRecipe r) => r.Design != Mothership ? base.BuildDesign(r) : r.Class == ShipClass.Warship ? new Reckoner(r).Build() : new Matron(r).Build();
 
-    private sealed class Matron(ShipRecipe recipe) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("choirpaint")).WithWalls(0xC2BBAF, 0x35303F, 0x463A66), Christened, 9)
+    private class Matron(ShipRecipe recipe, string[]? names = null) : MothershipYard(recipe, Paint(new Rng(recipe.Seed).Fork("choirpaint")).WithWalls(0xC2BBAF, 0x35303F, 0x463A66), names ?? Christened, 9)
     {
         private static readonly string[] Christened =
         [
@@ -50,9 +50,9 @@ public sealed partial class Choir
 
         // ------------------------------------------------------------------ growing things at every level of detail
 
-        private Hull Grow(float z0, float z1, Curve w, Curve top, Curve bottom, Curve centre, float exponent = Square) => Body(z0, z1, w, top, bottom, centre, exponent, Detail switch { 0 => 44, 1 => 22, _ => 12 });
+        protected Hull Grow(float z0, float z1, Curve w, Curve top, Curve bottom, Curve centre, float exponent = Square) => Body(z0, z1, w, top, bottom, centre, exponent, Detail switch { 0 => 44, 1 => 22, _ => 12 });
 
-        private void Scales(Hull h, string id, float scale, int[] seams, int[] accents)
+        protected void Scales(Hull h, string id, float scale, int[] seams, int[] accents)
         {
             if (Fine) { Skin(b, h, rng.Fork(id), scale, seams, accents); return; }
             b.SmoothDegrees = 60; h.Area(Hull.Top, h.Z0, h.Z1).Fill(b, Surf.Hull); h.Area(Hull.Bottom, h.Z0, h.Z1).Fill(b, Surf.Hull);
@@ -61,19 +61,19 @@ public sealed partial class Choir
         }
 
         /// <summary>Segmented limb with an optional line of light. See <see cref="Limb"/>.</summary>
-        private void Arm(Func<float, Vector3> path, Func<float, Vector2> size, Func<float, Vector3> up, int segments, float inner = 0, Surf main = Surf.Hull)
+        protected void Arm(Func<float, Vector3> path, Func<float, Vector2> size, Func<float, Vector3> up, int segments, float inner = 0, Surf main = Surf.Hull)
         {
             if (Fine) { Limb(b, path, size, up, segments, inner, main); return; }
             b.SmoothDegrees = 60; b.Sweep(t => t > .72f ? Surf.Accent : main, path, size, up, Detail == 1 ? 11 : 5, Detail == 1 ? 8 : 5, 1.7f); b.SmoothDegrees = 28;
         }
         /// <summary>Smooth thorn or feather.</summary>
-        private void Thorn(Surf s, Func<float, Vector3> path, Func<float, Vector2> size, Vector3 up, int steps = 14) => b.Sweep(_ => s, path, size, _ => up, Fine ? steps : Detail == 1 ? 6 : 3, Fine ? 10 : Detail == 1 ? 6 : 4);
+        protected void Thorn(Surf s, Func<float, Vector3> path, Func<float, Vector2> size, Vector3 up, int steps = 14) => b.Sweep(_ => s, path, size, _ => up, Fine ? steps : Detail == 1 ? 6 : 3, Fine ? 10 : Detail == 1 ? 6 : 4);
         /// <summary>Thick in the middle, pointed at the end.</summary>
-        private static float Swell(float t, float from = .2f) => MathF.Pow(MathF.Max(.02f, MathF.Sin(MathF.PI * (from + (.99f - from) * t))), .85f);
-        private void Orb(Vector3 c, float r, float len, Surf s) { b.SmoothDegrees = 50; int n = Fine ? 14 : Detail == 1 ? 8 : 5; b.At(c, () => b.Lathe(s, Enumerable.Range(0, n + 1).Select(i => { float a = MathF.PI * i / n; return new Vector2(r * MathF.Sin(a), -len * MathF.Cos(a)); }).ToArray(), Fine ? 24 : Detail == 1 ? 12 : 7)); b.SmoothDegrees = 28; }
+        protected static float Swell(float t, float from = .2f) => MathF.Pow(MathF.Max(.02f, MathF.Sin(MathF.PI * (from + (.99f - from) * t))), .85f);
+        protected void Orb(Vector3 c, float r, float len, Surf s) { b.SmoothDegrees = 50; int n = Fine ? 14 : Detail == 1 ? 8 : 5; b.At(c, () => b.Lathe(s, Enumerable.Range(0, n + 1).Select(i => { float a = MathF.PI * i / n; return new Vector2(r * MathF.Sin(a), -len * MathF.Cos(a)); }).ToArray(), Fine ? 24 : Detail == 1 ? 12 : 7)); b.SmoothDegrees = 28; }
 
         /// <summary>Captive star in a cage of thorns, exhausting to -Z.</summary>
-        private void Sun(Vector3 c, float r, int thorns)
+        protected void Sun(Vector3 c, float r, int thorns)
         {
             if (Fine) { Star(ship, c, r, thorns); return; }
             Orb(c, r * .5f, r * .5f, Surf.Glow); for (int i = 0; i < thorns; i++) b.With(Matrix4x4.CreateRotationZ(MathF.Tau * (i + .5f) / thorns) * Matrix4x4.CreateTranslation(c), () => Thorn(Surf.Accent, t => Shapes.Bezier(V(0, r * .5f, r * 1.7f), V(0, r * 1.5f, r * 1.1f), V(0, r * 1.45f, -r * .6f), V(0, r * .55f, -r * 2), t), t => new Vector2(.2f, .09f) * r * Swell(t, .12f), Vector3.UnitY));
@@ -81,7 +81,7 @@ public sealed partial class Choir
         }
 
         /// <summary>Glowing egg under shell plates that do not quite meet.</summary>
-        private void Pod(Vector3 c, float r, float half, int plates = 7)
+        protected void Pod(Vector3 c, float r, float half, int plates = 7)
         {
             Orb(c, r * .84f, half * .86f, Surf.GlowSoft);
             for (int m = 0; m < plates; m++) b.With(Matrix4x4.CreateRotationZ(MathF.Tau * m / plates) * Matrix4x4.CreateTranslation(c), () =>
@@ -91,7 +91,7 @@ public sealed partial class Choir
         // ------------------------------------------------------------------ parts
 
         /// <summary>Lips around the hangar opening. The doors are square, so the inner edge is too.</summary>
-        private void Lips(MothershipPlan p, float skin, float deep)
+        protected void Lips(MothershipPlan p, float skin, float deep)
         {
             float w = p.GateWide, h = p.GateTall, z = skin - deep, x = w / 2 + .05f, y0 = Low - .05f, y1 = Low + h + .05f; b.SmoothDegrees = 45;
             // Cross-section from the inside edge around to the skin, carried once around the opening
@@ -103,7 +103,7 @@ public sealed partial class Choir
         }
 
         /// <summary>Domed eye on the back with the bridge behind it.</summary>
-        private Hull Tower(Rng r, MothershipPlan p)
+        protected Hull Tower(Rng r, MothershipPlan p)
         {
             float y = Low + 2 * Planner.Pitch, z0 = -16, z1 = p.Bridge + 1.5f, w = (p.Tower + .4f) * 1.27f, up = r.Range(4.5f, 5.3f); float T(float z) => (z - z0) / (z1 - z0);
             var h = Grow(z0, z1, new(true, (0, 2), (T(-9.2f), w), (1, w * .97f)), new(true, (0, .6f), (T(-9.2f), up), (.75f, up), (1, up * .93f)), new(true, (0, 3), (1, 5)), new(true, (0, y - .6f), (T(-9.2f), y + .9f), (1, y + .9f))); Scales(h, "tower", .5f, [], [0, 5]);
@@ -113,7 +113,7 @@ public sealed partial class Choir
         }
 
         /// <summary>Around a hangar that opens forward. Everything stays outside the doors and the way out.</summary>
-        private void Mouth(string kind, Rng r, MothershipPlan p, float g, float end)
+        protected void Mouth(string kind, Rng r, MothershipPlan p, float g, float end)
         {
             float x = MathF.Max(g, p.GateWide / 2 + 2), len = r.Range(9, 17); const float c = -.8f;
             switch (kind)
@@ -137,7 +137,7 @@ public sealed partial class Choir
         }
 
         /// <summary>Ahead of a hangar that opens to the side.</summary>
-        private void Head(string kind, Rng r, Hull body, float w, float end)
+        protected void Head(string kind, Rng r, Hull body, float w, float end)
         {
             float len = r.Range(7, 12), z = end - 4; var tip = body.Section(end)[0]; float y = tip.Y;
             switch (kind)
@@ -157,7 +157,7 @@ public sealed partial class Choir
         }
 
         /// <summary>Around the passage between house and heart, which always runs inside a living stem.</summary>
-        private void Stem(string kind, Rng r, float back, float front)
+        protected void Stem(string kind, Rng r, float back, float front)
         {
             float y = Low + 1.4f, len = front - back, fat = kind == "vine" ? r.Range(4.6f, 6) : 3; var body = Grow(back - 2, front + 6, new(true, (0, fat * 1.2f), (.3f, fat), (.7f, fat), (1, fat * 1.2f)), new(true, (0, fat), (.5f, fat * .92f), (1, fat)), new(true, (0, fat), (.5f, fat * .92f), (1, fat)), new(true, (0, y), (1, y)), 2.3f); Scales(body, "stem", .5f, [5], [6, 0, 1]);
             switch (kind)
@@ -179,7 +179,7 @@ public sealed partial class Choir
             }
         }
 
-        private void Heart(string kind, Rng r, float e0, float e1)
+        protected void Heart(string kind, Rng r, float e0, float e1)
         {
             float half = MothershipPlan.EngineHalf, m = Low + MothershipPlan.EngineTall / 2, w = (half + .5f) * 1.36f, h = (MothershipPlan.EngineTall / 2 + .5f) * 1.42f, a = e0 - 7, e = e1 + 8; float T(float z) => (z - a) / (e - a);
             var body = Grow(a, e, new(true, (0, 3), (T(e0 - .6f), w), (T(e1 + .6f), w), (1, 2.8f)), new(true, (0, 2.6f), (T(e0 - .6f), h), (T(e1 + .6f), h), (1, 2.6f)), new(true, (0, 2.6f), (T(e0 - .6f), h), (T(e1 + .6f), h), (1, 2.6f)), new(true, (0, m), (T(e1), m), (1, Low + 1.4f))); Scales(body, "heart", .7f, [4], [0, 5, 11]); float size = r.Range(2.6f, 3.6f);
@@ -202,7 +202,7 @@ public sealed partial class Choir
         }
 
         /// <summary>What grew last. Behind the hangar, so that it never shades the way out.</summary>
-        private void Growth(string kind, Rng r, MothershipPlan p, Hull tower, float e0, float e1, float tail)
+        protected void Growth(string kind, Rng r, MothershipPlan p, Hull tower, float e0, float e1, float tail)
         {
             float m = Low + MothershipPlan.EngineTall / 2, size = r.Range(9, 16);
             switch (kind)
