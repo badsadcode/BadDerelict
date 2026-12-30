@@ -24,6 +24,7 @@ dotnet run -c Release --project src/BadDerelict.Cli -- generate --family kestran
 
 - `.glb`: one mesh, one primitive per material, embedded PBR textures, sockets as empty nodes (`socket_engine_3`, ...).
 - `.json`: sockets, windows and reserved deck space.
+- The [mothership](#mothership) also comes with levels of detail and a collision file.
 - Metres, +Y up, +Z towards the bow.
 
 Without an interior, windows are framed glowing panels. With one, many of them become real holes.
@@ -37,6 +38,7 @@ Without an interior, windows are framed glowing panels. With one, many of them b
 | Ship | Select with | Inside |
 |---|---|---|
 | Overtime | `--family grubb --class freighter` | Small crew. Two decks in the head, a tower with captain and bridge, and a long tube through the truss to the reactor |
+| Mothership | `--family grubb --class freighter --design mothership` | Home for a crew of up to eight, with a dropship hangar. Built to be played in: see [below](#mothership) |
 | Overdue Inspection | `--family halvorn --design bulk` | Three crew decks over cargo halls ([rooms](docs/interior.jpg), [from outside](docs/look-in.jpg)) |
 | Bill of Lading | `--family halvorn --design lifter` | Crew in the nose, reactor in the stern, a cargo passage between them |
 | Assembled warships | `--family halvorn --class warship` | Hangar, engine room, two or three crew decks and a bridge, on hulls big enough to hold them: roughly one seed in four. `survey` lists which |
@@ -62,6 +64,60 @@ In the `.glb`, every room is its own node (`interior/room_12_galley`) so an engi
 Doors are open doorways: position, size and direction are data, and the game supplies the moving leaf. Lift cars are part of the room mesh for now. The hangar's launch openings are likewise just open (`launchOpening` in the `.json`): the energy field is yours to draw. Parked fighters are part of the hangar mesh, each with a `slot_fighter` where a pilot would board.
 
 A whole warship interior is heavy: about 1.3 million triangles and 100 MB, with no LODs yet. Stream it by room.
+
+## Mothership
+
+![Nine seeds of the mothership](docs/mothership.jpg)
+
+```bash
+dotnet run -c Release --project src/BadDerelict.Cli -- generate --family grubb --class freighter --design mothership --seed 8
+```
+
+A working ship of 100 to 150 m that a small crew lives on. The interior is always included and always complete: hangar, bridge with a star map for eight, armoury with eight lockers, workshop, clone bay with eight tanks, mess hall, quarters with eight beds, engine room, plus stores, life support, lounge, med bay, washroom and a captain's cabin. The seed mirrors the plan, turns the hangar and picks nose, middle, stern and roof gear.
+
+![The hangar open, from outside](docs/mothership-hangar.jpg)
+
+![Rooms of the mothership](docs/mothership-rooms.jpg)
+
+`--parts` pins what the seed would choose:
+
+| Slot | Options |
+|---|---|
+| `hangar` | `bow`, `port`, `starboard` |
+| `nose` | with `hangar=bow`: `tusks`, `hood`, `bumper`; otherwise `snout`, `plough`, `cage`, `twin` |
+| `middle` | `rack`, `tanks`, `hull`, `booms` |
+| `stern` | `block`, `slab`, `stack`, `pods` |
+| `gear` | `sails`, `wings`, `crane`, `keel`, `arrays` |
+| `craft` | Size of the visiting craft as length x width x height, default `13x9.4x4.4`. Hangar and gate grow or shrink with it |
+
+`generate` writes five files, all with the same node names:
+
+| File | Holds |
+|---|---|
+| `.glb` | Full detail |
+| `_lod1.glb`, `_lod2.glb` | Plainer hull and rooms for a distance |
+| `_collision.glb` | `collision_hull` (a coarse shell, use it as a triangle mesh), `collision_room_*` (boxes) and `collision_*` for each moving part |
+| `.json` | Everything as data, including the collision boxes |
+
+These node names are the same on every seed, so a game can look them up:
+
+| Node | What it is |
+|---|---|
+| `room_bridge`, `room_armoury`, `room_hangar`, ... | One mesh per room, with its markers and lights as children |
+| `crew_quarters_spawn_1` to `_8` | Player spawns |
+| `bridge_star_map_1`, `bridge_star_map_place_1` to `_8` | The table and the places around it |
+| `armoury_locker_1` to `_8`, `clone_bay_clone_tank_1` to `_8` | Where a user stands, facing it |
+| `workshop_workbench_1` to `_3`, `engine_room_console_1`, `mess_hall_counter_1` | Stations. There may be more with higher numbers |
+| `hangar_dock_1`, `hangar_ramp_1` | Floor under the middle of the parked craft, +Z towards the exit; and the foot of its tail |
+| `door_armoury_hangar_a`, `_b`, ... | Door leaves. `extras.slide` is the offset when open |
+| `hangar_door_upper`, `hangar_door_lower` | `extras.axis` and `extras.angle` (degrees, right-handed) when open |
+| `lift_car` | `extras.stops`: heights above its lowest stop, where it is modelled |
+
+Everything is modelled shut. `render --doors 1 --gate 1` shows it open.
+
+`check` walks the ship twice: as an ordinary person, and as a broad game character 1 m across and 2.1 m tall. Then it parks a craft in the hangar and walks again, and flies it out through the open doors, measuring the space left on every side.
+
+Nothing moves the parts for you: the files carry the data, the game does the animation. There is no guard rail against falling out of an open hangar either.
 
 ## The shipyards
 
@@ -129,8 +185,8 @@ dotnet run -c Release --project src/BadDerelict.Cli -- lineup --family halvorn -
 | `Core/Geometry` | Mesh builder, solids, sweeps, deterministic RNG |
 | `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays, vents and exposed guts |
 | `Core/Parts` | Engines, turrets, windows, machinery |
-| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined |
-| `Core/Interiors` | `Planner` is the vocabulary for placing rooms, `Layouts` has one method per kind of ship, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot |
+| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined. `GrubbMothership` works the same way |
+| `Core/Interiors` | `Planner` is the vocabulary for placing rooms, `Layouts` has one method per kind of ship, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot. The mothership has its own `MothershipLayout`, `CrewedRooms` (stations that must exist), `MovingParts` and `DockCheck` |
 | `Core/Materials` | Palettes and procedural textures |
 | `Core/Export` | glTF, JSON, PNG |
 | `Render` | CPU path tracer used for previews and geometry checks |
