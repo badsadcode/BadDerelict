@@ -10,7 +10,7 @@ namespace BadDerelict.Core.Families;
 /// The Luminal Choir: grown, not built. Long curves, overlapping carapace, light leaking from
 /// the seams, and parts that hold formation without touching.
 /// </summary>
-public sealed class Choir : Family
+public sealed partial class Choir : Family
 {
     public override string Key => "choir";
     public override string Name => "The Luminal Choir";

@@ -5,7 +5,7 @@ using BadDerelict.Core.Hulls;
 namespace BadDerelict.Core.Families;
 
 /// <summary>A fictional shipyard: its own shapes, proportions, engines and colours.</summary>
-public abstract class Family
+public abstract partial class Family
 {
     public abstract string Key { get; }
     public abstract string Name { get; }

@@ -10,7 +10,7 @@ namespace BadDerelict.Core.Families;
 /// Kestrane Arsenal: predators. Knife-edge chines, everything raked forward, calm plating
 /// broken by a few deep slots where the violence comes out.
 /// </summary>
-public sealed class Kestrane : Family
+public sealed partial class Kestrane : Family
 {
     public override string Key => "kestrane";
     public override string Name => "Kestrane Arsenal";

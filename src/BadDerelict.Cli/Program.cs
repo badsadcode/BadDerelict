@@ -37,7 +37,7 @@ Render options
   --eye x,y,z --at x,y,z --fov 74           stand anywhere and look at a point
   --doors 1 --gate 1                        mothership: open the doors, open the hangar (0 to 1)
 
-Mothership (--family grubb --class freighter --design mothership)
+Mothership (--class freighter --design mothership, any --family)
   Always has its rooms. 'generate' also writes _lod1, _lod2 and _collision files; 'check' also walks a broad game
   character through it and flies the craft out. --parts craft=13x9.4x4.4 sets the craft: length x width x height
 

@@ -20,16 +20,17 @@ public sealed partial class Halvorn : Family
     private static readonly string[] Classics = ["monolith", "overbite", "broadtail", "sponson", "ram"];
     private static string[] Warships => [.. Frames.Keys, .. Classics];
     private static readonly string[] Freighters = ["bulk", "lifter", "carousel"], Fighters = ["gunboat"];
-    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Warship => Warships, ShipClass.Freighter => Freighters, _ => Fighters };
+    public override IReadOnlyList<string> Designs(ShipClass c) => c switch { ShipClass.Warship => Warships, ShipClass.Freighter => [.. Freighters, Mothership], _ => Fighters };
 
     public override bool IsAssembled(string? design) => design != null && Frames.ContainsKey(design);
-    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c == ShipClass.Warship ? [.. Frames.Keys] : Designs(c);
+    public override IReadOnlyList<string> SeedDesigns(ShipClass c) => c switch { ShipClass.Warship => [.. Frames.Keys], ShipClass.Freighter => Freighters, _ => Designs(c) };
 
     public override ShipModel Build(ShipClass cls, ulong seed) => BuildDesign(new(Key, cls, seed));
 
     protected override ShipModel BuildDesign(ShipRecipe recipe)
     {
         var (cls, seed) = (recipe.Class, recipe.Seed); string design = recipe.Design ?? new Rng(seed).Fork(Key + cls + "design").Pick([.. SeedDesigns(cls)]);
+        if (design == Mothership) return new Bastion(recipe).Build();
         if (recipe.Parts != null && !IsAssembled(design)) throw new ArgumentException($"'{design}' is not assembled from parts. These are: {string.Join(", ", Frames.Keys)}");
         var y = new Yard(recipe with { Design = design }, new Rng(seed).Fork(Key + design), Paint(new Rng(seed).Fork(Key + "paint")));
         if (IsAssembled(design)) return y.Assemble(design);

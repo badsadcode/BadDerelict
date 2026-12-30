@@ -1,0 +1,27 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="BadDerelict.App.App" RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <Color x:Key="SystemAccentColor">#E0702A</Color>
+    <SolidColorBrush x:Key="Night">#0E1114</SolidColorBrush>
+    <SolidColorBrush x:Key="Panel">#171B20</SolidColorBrush>
+    <SolidColorBrush x:Key="Line">#2B3138</SolidColorBrush>
+    <SolidColorBrush x:Key="Ink">#E6E6E0</SolidColorBrush>
+    <SolidColorBrush x:Key="Muted">#9AA5AE</SolidColorBrush>
+    <SolidColorBrush x:Key="Orange">#E0702A</SolidColorBrush>
+    <SolidColorBrush x:Key="Shade">#C0101418</SolidColorBrush>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme DensityStyle="Compact" />
+    <Style Selector="Window"><Setter Property="FontSize" Value="13" /><Setter Property="Foreground" Value="{StaticResource Ink}" /></Style>
+    <Style Selector="TextBlock.label"><Setter Property="Foreground" Value="{StaticResource Muted}" /><Setter Property="FontSize" Value="12" /><Setter Property="Margin" Value="0,12,0,4" /></Style>
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{StaticResource Muted}" /><Setter Property="FontSize" Value="12" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+    <Style Selector="Button, ToggleButton"><Setter Property="CornerRadius" Value="5" /><Setter Property="Padding" Value="10,6" /><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Center" /></Style>
+    <Style Selector="ComboBox"><Setter Property="HorizontalAlignment" Value="Stretch" /></Style>
+    <Style Selector="Button.primary"><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="Button.primary /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource Orange}" /><Setter Property="Foreground" Value="#160A02" /></Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#F08B49" /><Setter Property="Foreground" Value="#160A02" /></Style>
+    <Style Selector="Button.primary:disabled /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource Line}" /><Setter Property="Foreground" Value="{StaticResource Muted}" /></Style>
+    <Style Selector="Border.note"><Setter Property="Background" Value="{StaticResource Shade}" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="12,7" /><Setter Property="IsHitTestVisible" Value="False" /></Style>
+  </Application.Styles>
+</Application>

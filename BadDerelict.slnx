@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/BadDerelict.App/BadDerelict.App.csproj" />
     <Project Path="src/BadDerelict.Cli/BadDerelict.Cli.csproj" />
     <Project Path="src/BadDerelict.Core/BadDerelict.Core.csproj" />
     <Project Path="src/BadDerelict.Render/BadDerelict.Render.csproj" />
+    <Project Path="src/BadDerelict.Viewport/BadDerelict.Viewport.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BadDerelict.Tests/BadDerelict.Tests.csproj" />

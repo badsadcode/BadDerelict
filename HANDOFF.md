@@ -1,22 +1,27 @@
 # Handoff
 
-For continuing work on BadDerelict itself. State on 30 December 2026; the code is that of commit `8be1965`. Read `README.md` first: it covers the commands, the ships, the exported files and the code layout. This file holds what the README does not: what is unproven, what to do next, and what will bite you.
+For continuing work on BadDerelict itself. State on 30 December 2026, after the app window and the motherships of all four yards were added. Read `README.md` first: it covers the commands, the ships, the exported files and the code layout. This file holds what the README does not: what is unproven, what to do next, and what will bite you.
 
 ## Where things stand
 
-Four shipyards work. These ships have walkable interiors: Overtime, Halvorn `bulk` and `lifter`, about a quarter of the assembled Halvorn warships, `monolith`, and the new mothership (`--family grubb --class freighter --design mothership`).
+Four shipyards work. These ships have walkable interiors: Overtime, Halvorn `bulk` and `lifter`, about a quarter of the assembled Halvorn warships, `monolith`, and a mothership from every yard (`--class freighter --design mothership`).
 
-The mothership is the newest work and is finished as asked. Checked so far:
+The app window (`src/BadDerelict.App`) shows a ship, changes its seed and lets you walk inside with doors, lifts and ladders. It was tried by hand on Windows 10 with an RTX 3080, where the heaviest ship takes about 11 ms per frame. The command line tool and the tests run on Windows too.
 
-- `check` passes on seeds 1 to 120: every room and marker is reached on foot by a normal and a broad body, and a 13 x 9.4 x 4.4 m box flies out of the hangar.
-- All 241 tests pass (on Linux).
+The motherships are finished as asked. Checked so far:
+
+- Grubb: `check` passes on seeds 1 to 120. Kestrane, Choir and Halvorn: the same checks pass on seeds 1 to 150. That means every room and marker is reached on foot by a normal and a broad body, and a 13 x 9.4 x 4.4 m box flies out of the hangar.
+- All 604 tests pass on Windows. The first 241 also passed on Linux; the newer ones have not been run there.
 - The exported files have no glTF validator errors.
-- 110 exports of older ships were byte-identical before and after it was added.
+- 133 exports of older ships, Grubb's mothership included, were byte-identical before and after the other yards got theirs.
 
 ## Not proven yet
 
+- Grubb's mothership has a side window that looks straight at armour on a few seeds (40 and 52 of the first 150). It was like that before and was left alone, because existing ships must not change.
+- The new motherships have not been through a glTF validator. They use the same exporter as Grubb's.
 - No export of the mothership has been opened in a game engine.
-- The Windows build has never been run on Windows by the author. It was cross-compiled on Linux.
+- The app has only been run on that one PC: not on Linux or macOS, and not on a weak graphics card.
+- The single-file Windows build from `dotnet publish` has not been tried on Windows.
 - The hangar was tested with a box, not with a real craft model.
 - The broad test body is 1 m across and 2.1 m tall. Larger characters may not fit through doors (1.3 m at the narrowest, 2.4 m high).
 - The walk from bridge to armoury is 46 to 52 m by the stairs. The lift is shorter but was not measured.
@@ -25,20 +30,16 @@ The mothership is the newest work and is finished as asked. Checked so far:
 
 This is for developing BadDerelict itself on the owner's Windows PC.
 
-First, once:
-
-1. Install the .NET 10 SDK, then run the tests. They have only ever run on Linux, so a failure here may be a Windows difference and not a broken ship. Find out which before changing anything.
-2. Generate and render one mothership (commands below) to confirm that the whole chain works.
-
-Then pick the next piece of work with the owner. None of these has been started or designed:
+Pick the next piece of work with the owner. None of these has been started or designed:
 
 | Work | Why, and what is already there |
 |---|---|
-| App window with explore mode | Suggested first. Until now there was only a command line, developed on a machine without a GPU or screen. The app should show a ship, change seed and parts, and let you walk inside. Ready to use: `Family.Build`, `ship.Parts` and `--parts` for the menus, `Interior.Solids` and `Walker` for collision, `Movers` for doors and lift, detail levels for speed. `BadDerelict.Core` has no third-party packages and should stay that way; the app can be its own project |
-| More variety in the other yards | Kestrane, Choir and Grubb's older ships still have one shape per class. Follow `HalvornFleet` or `GrubbMothership`: menus of parts, picked by the seed |
+| Noor Interchange export | The studio's shared format: a `.noor.json` manifest, and markers in `extras.noor`. The exporter writes its own `.json` and plain `extras` for now. The owner put this off until after the app window. Add it next to what exists; the node names stay |
+| Choosing parts in the app | The window lists what a ship is built from but cannot change it. The options are only known inside `Choose(...)` and in its error messages, so Core has to offer them first |
+| More variety in the other yards | Apart from the motherships, Kestrane, Choir and Grubb still have one shape per class. Follow `HalvornFleet` or a mothership: menus of parts, picked by the seed |
 | Space stations | Can reuse hull, parts, planner and furnishing. Needs its own kind of family, since `ShipClass` only knows fighter, freighter and warship |
 | Derelicts | Damage applied to existing ships: holes, missing plates, dead lights, blocked routes. `MeshBuilder.Subtract` cuts boxes only, and `Walker` can prove that a wreck is still passable |
-| Editor | Best after the app window, on top of it |
+| Editor | On top of the app window |
 
 ## Commands
 
@@ -64,6 +65,12 @@ dotnet publish src/BadDerelict.Cli -c Release -r win-x64 --self-contained -p:Pub
 
 The full test run takes several minutes. Add `--filter FullyQualifiedName~MothershipTests` for the mothership alone (under a minute).
 
+`--shot` lets you see what the app draws without touching it:
+
+```bash
+dotnet run -c Release --project src/BadDerelict.App -- --walk bridge --shot out/bridge.png
+```
+
 ## Rules the owner has set
 
 - Do not change ships that exist unless asked. Add new ones.
@@ -88,6 +95,13 @@ Cover every family and class with a few seeds, and every design that `list` show
 
 ## Things that will bite you
 
+- `BadDerelict.Core` has no third-party packages and should stay that way. Graphics and window code belong in `Viewport` and `App`.
+- Avalonia uses GLES 3.0 (ANGLE) on Windows and desktop GL elsewhere. Shaders have to compile as both.
+- In the app, lamps light only their own room. That is what keeps light from leaking through walls, and why an open doorway shows a hard edge.
+- `RoomLighting.MaxLamps` and `MAX_LAMPS` in the shader must match.
+- Lift cars that are part of a room's mesh cannot move, so those lifts fade to black and jump. Only crewed ships have a real car.
+- Numbers in text: parse with the invariant culture. This PC writes 9,4 for 9.4, and a test guards it.
+
 - New behaviour for crewed ships hangs on `InteriorModel.Crew > 0`. Without that condition you change every older ship.
 - One extra or missing random call moves everything after it. Give new features their own `rng.Fork("name")`.
 - `Shapes.Block` has no underside. Use `Beam` for anything seen from below.
@@ -95,6 +109,9 @@ Cover every family and class with a few seeds, and every design that `list` show
 - `Body.Clear` has to stay at least half a `Walker` cell larger than `Body.Radius`, or furniture leaves gaps that the walk test cannot pass.
 - Node names of the mothership are a promise to games. The README lists them and a test guards them.
 - Detail levels rerun the same build with `MeshBuilder.MinSize` set. Never skip random calls or solids by detail level: positions would drift apart.
+- A new yard's mothership derives from `MothershipYard`: override `Shape()`, call `Plan`, build the hull around the measures it returns, then `AtGate` and `Rooms`. Leave `mothership` out of `SeedDesigns`, or plain seeds change. `MothershipTests` picks up the new yard by itself; its slot for the front has to be called `nose` (or be named in `HangarFollowsTheCraft`).
+- The tower's side windows are low, at y 4.4. Roofs and armour beside it have to stay below about 3.75 or well away from it. `WindowsAreNotCovered` checks this.
+- The walls around the tower rooms are thin. Recessed bays there need a small `BayDepth`, or they open into the rooms.
 - Rendering a room can take half a minute. For geometry checks use `check`, not pictures.
 
 ## Git

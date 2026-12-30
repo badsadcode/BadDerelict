@@ -4,9 +4,28 @@ Procedural spaceships for games, from *Bad Ideas Works*. Engine-agnostic, writte
 
 ![Halvorn monolith](docs/hero.jpg)
 
-**Status: hulls, assembled warships, and interiors for some of them.** It is a command line tool for now. The editor, explore mode, stations and derelicts come next.
+**Status: hulls, assembled warships, interiors for some of them, and a window to look at ships and walk inside.** The editor, stations and derelicts come next.
 
-## Try it
+## Look and walk around
+
+![A mothership in the app, from outside and on the bridge](docs/app.jpg)
+
+Needs the .NET 10 SDK and a graphics card with OpenGL 3.3 or GLES 3.0. Tried on Windows only.
+
+```bash
+dotnet run -c Release --project src/BadDerelict.App
+```
+
+Pick a shipyard, class, design and seed on the left. Ships with rooms can be walked through.
+
+| | Outside | Inside |
+|---|---|---|
+| Mouse | Drag to turn, right-drag to move, wheel to zoom, double-click to centre | Click to look around, Esc to free the pointer |
+| Keys | Page Up and Page Down for the previous and next seed | WASD to walk, Shift to run, E and Q for lifts and ladders, Esc to leave |
+
+It starts with the ship given by `--family`, `--class`, `--design`, `--seed` and `--parts`, which work as on the command line. `--walk` starts inside, `--walk bridge` in a certain room, `--gate` opens the hangar doors. `--shot file.png` saves the picture and quits.
+
+## Command line
 
 Needs the .NET 10 SDK.
 
@@ -38,7 +57,7 @@ Without an interior, windows are framed glowing panels. With one, many of them b
 | Ship | Select with | Inside |
 |---|---|---|
 | Overtime | `--family grubb --class freighter` | Small crew. Two decks in the head, a tower with captain and bridge, and a long tube through the truss to the reactor |
-| Mothership | `--family grubb --class freighter --design mothership` | Home for a crew of up to eight, with a dropship hangar. Built to be played in: see [below](#mothership) |
+| Mothership | `--class freighter --design mothership` with any `--family` | Home for a crew of up to eight, with a dropship hangar. Built to be played in: see [below](#mothership) |
 | Overdue Inspection | `--family halvorn --design bulk` | Three crew decks over cargo halls ([rooms](docs/interior.jpg), [from outside](docs/look-in.jpg)) |
 | Bill of Lading | `--family halvorn --design lifter` | Crew in the nose, reactor in the stern, a cargo passage between them |
 | Assembled warships | `--family halvorn --class warship` | Hangar, engine room, two or three crew decks and a bridge, on hulls big enough to hold them: roughly one seed in four. `survey` lists which |
@@ -67,28 +86,48 @@ A whole warship interior is heavy: about 1.3 million triangles and 100 MB, with 
 
 ## Mothership
 
-![Nine seeds of the mothership](docs/mothership.jpg)
+![Motherships from Grubb, Kestrane, Choir and Halvorn, three seeds each](docs/motherships.jpg)
 
 ```bash
 dotnet run -c Release --project src/BadDerelict.Cli -- generate --family grubb --class freighter --design mothership --seed 8
 ```
 
-A working ship of 100 to 150 m that a small crew lives on. The interior is always included and always complete: hangar, bridge with a star map for eight, armoury with eight lockers, workshop, clone bay with eight tanks, mess hall, quarters with eight beds, engine room, plus stores, life support, lounge, med bay, washroom and a captain's cabin. The seed mirrors the plan, turns the hangar and picks nose, middle, stern and roof gear.
+Every shipyard builds one: `--family grubb`, `kestrane`, `choir` or `halvorn`. It is a working ship of 100 to 150 m that a small crew lives on. The interior is always included and always complete: hangar, bridge with a star map for eight, armoury with eight lockers, workshop, clone bay with eight tanks, mess hall, quarters with eight beds, engine room, plus stores, life support, lounge, med bay, washroom and a captain's cabin. The seed mirrors the plan, turns the hangar and picks what is built around it. Rooms, markers and node names follow the same rules in every yard, so a game can treat them all alike; hull, colours and names are the yard's own.
+
+![Nine seeds from Grubb](docs/mothership.jpg)
 
 ![The hangar open, from outside](docs/mothership-hangar.jpg)
 
 ![Rooms of the mothership](docs/mothership-rooms.jpg)
 
-`--parts` pins what the seed would choose:
+`--parts` pins what the seed would choose. In every yard:
 
 | Slot | Options |
 |---|---|
 | `hangar` | `bow`, `port`, `starboard` |
-| `nose` | with `hangar=bow`: `tusks`, `hood`, `bumper`; otherwise `snout`, `plough`, `cage`, `twin` |
-| `middle` | `rack`, `tanks`, `hull`, `booms` |
-| `stern` | `block`, `slab`, `stack`, `pods` |
-| `gear` | `sails`, `wings`, `crane`, `keel`, `arrays` |
 | `craft` | Size of the visiting craft as length x width x height, default `13x9.4x4.4`. Hangar and gate grow or shrink with it |
+
+The other slots depend on the yard. The first group of noses needs `hangar=bow`, the second one a hangar to the side.
+
+| Yard | Slot | Options |
+|---|---|---|
+| Grubb | `nose` | `tusks`, `hood`, `bumper` / `snout`, `plough`, `cage`, `twin` |
+| | `middle` | `rack`, `tanks`, `hull`, `booms` |
+| | `stern` | `block`, `slab`, `stack`, `pods` |
+| | `gear` | `sails`, `wings`, `crane`, `keel`, `arrays` |
+| Kestrane | `nose` | `talons`, `shears`, `fangs` / `needle`, `fork`, `manta`, `hatchet` |
+| | `middle` | `spine`, `outriggers`, `cells`, `ribs` |
+| | `stern` | `wedge`, `claw`, `stack`, `fan` |
+| | `wings` | `swept`, `canted`, `cross`, `keel`, `crown` |
+| Choir | `head` | `petals`, `mandibles`, `hood` / `beak`, `horns`, `lure`, `veil` |
+| | `stem` | `eggs`, `ribs`, `vine`, `tendrils` |
+| | `heart` | `star`, `trio`, `lantern`, `bloom` |
+| | `growth` | `thorns`, `fins`, `halo`, `fan`, `feathers` |
+| Halvorn | `nose` | `jaws`, `horns`, `visor` / `wedge`, `hammer`, `split`, `ram` |
+| | `armour` | `terraces`, `ridge`, `shoulders` |
+| | `middle` | `keel`, `outriggers`, `carousel`, `magazines` |
+| | `stern` | `bank`, `cross`, `keep`, `cans` |
+| | `gear` | `radiators`, `pontoons`, `masts`, `fins` |
 
 `generate` writes five files, all with the same node names:
 
@@ -185,11 +224,13 @@ dotnet run -c Release --project src/BadDerelict.Cli -- lineup --family halvorn -
 | `Core/Geometry` | Mesh builder, solids, sweeps, deterministic RNG |
 | `Core/Hulls` | `Hull` is a lofted surface, `Cell` a rectangle of it, `Dressing` turns cells into plates, bays, vents and exposed guts |
 | `Core/Parts` | Engines, turrets, windows, machinery |
-| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined. `GrubbMothership` works the same way |
+| `Core/Families` | One file per shipyard; ship designs live here. `HalvornFleet` holds the assembled warships: frames, parts and what may be combined. The motherships work the same way: `MothershipYard` holds what they share, `GrubbMothership`, `KestraneMothership`, `ChoirMothership` and `HalvornMothership` the hulls |
 | `Core/Interiors` | `Planner` is the vocabulary for placing rooms, `Layouts` has one method per kind of ship, `RoomBuilder` makes walls and cuts the hull, `Furnisher` fills rooms, `Walker` checks the result on foot. The mothership has its own `MothershipLayout`, `CrewedRooms` (stations that must exist), `MovingParts` and `DockCheck` |
 | `Core/Materials` | Palettes and procedural textures |
 | `Core/Export` | glTF, JSON, PNG |
 | `Render` | CPU path tracer used for previews and geometry checks |
+| `Viewport` | OpenGL renderer for the app: `ShipScene` prepares a ship on a worker thread, `RoomLighting` holds each room's lamps, `SceneRenderer` draws |
+| `App` | The window (Avalonia). `ShipViewport` is camera, keys and mouse. Walking itself is `Core/Interiors/Explorer`, which needs no window and is tested |
 
 To add a shipyard, subclass `Family` and list it in `Family.All`. Run `badderelict check` afterwards: it catches inside-out faces, which look fine here and vanish in a game engine.
 
