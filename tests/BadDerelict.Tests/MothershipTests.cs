@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
@@ -90,6 +91,21 @@ public class MothershipTests
     public void HangarFollowsTheCraft(string craft)
     {
         foreach (string gate in new[] { "bow", "port", "starboard" }) { var s = Ship(3, 0, $"craft={craft},hangar={gate}"); var d = DockCheck.Run(s)!; Assert.True(d.Ok, gate + " " + JsonSerializer.Serialize(d)); Assert.Equal(gate, s.Parts["hangar"]); }
+    }
+
+    /// <summary>Half of Europe writes 9,4 for 9.4. The PC's regional settings must not change a ship or refuse its recipe.</summary>
+    [Fact]
+    public void RegionalSettingsDoNotMatter()
+    {
+        static (byte[] Glb, string Json, string Plan) Export() { var s = Ship(3, 0, "craft=13x9.4x4.4"); return (GlbExporter.Write(s, 16), GlbExporter.Sidecar(s), DeckPlan.Svg(s)); }
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture; var plain = Export();
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pl-PL"); Assert.Equal("9,4", 9.4f.ToString()); var polish = Export();
+            Assert.Equal(plain.Glb, polish.Glb); Assert.Equal(plain.Json, polish.Json); Assert.Equal(plain.Plan, polish.Plan);
+        }
+        finally { CultureInfo.CurrentCulture = before; }
     }
 
     [Fact]

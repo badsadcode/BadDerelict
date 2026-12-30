@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using BadDerelict.Core.Geometry;
 using BadDerelict.Core.Hulls;
@@ -44,7 +45,7 @@ public sealed partial class Grubb
         private Vector3 CraftSize()
         {
             var d = MothershipPlan.DefaultCraft; if (!_pins.Remove("craft", out var t)) return d;
-            var p = t.Split('x').Select(q => float.TryParse(q, out float v) ? v : 0).ToArray();
+            var p = t.Split('x').Select(q => float.TryParse(q, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : 0).ToArray();
             if (p.Length != 3 || p[0] is < 5 or > 18 || p[1] is < 3 or > 14 || p[2] is < 1.5f or > 4.5f) throw new ArgumentException("craft is length x width x height in metres, such as craft=13x9.4x4.4. Limits: 5-18, 3-14, 1.5-4.5");
             ship.Parts["craft"] = t; return V(p[1], p[2], p[0]);
         }
