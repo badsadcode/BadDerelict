@@ -35,6 +35,11 @@ Render options
   --yaw 38 --pitch 18 --zoom 1 --width 1600 --height 900 --samples 48 --ortho
   --room ID|KIND                            stand inside a room (implies --interior, --look space)
   --eye x,y,z --at x,y,z --fov 74           stand anywhere and look at a point
+  --doors 1 --gate 1                        mothership: open the doors, open the hangar (0 to 1)
+
+Mothership (--family grubb --class freighter --design mothership)
+  Always has its rooms. 'generate' also writes _lod1, _lod2 and _collision files; 'check' also walks a broad game
+  character through it and flies the craft out. --parts craft=13x9.4x4.4 sets the craft: length x width x height
 
 Results are printed to stdout as JSON; errors go to stderr with exit code 1.
 """;
@@ -65,6 +70,7 @@ catch (Exception e) when (e is ArgumentException or FormatException or IOExcepti
 static ShipModel Ship(Options o, bool interior = false)
 {
     var s = Family.Build(new(o.Text("family") ?? throw new ArgumentException("--family is required"), o.Enum("class", ShipClass.Freighter), o.Seed(), o.Text("design"), o.Text("parts")));
+    if (s.Interior is { Named: true } n) { n.DoorsOpen = o.Float("doors", 0); n.GateOpen = o.Float("gate", 0); }
     if (interior || o.Flag("interior") || o.Text("interior") is "auto" && s.SupportsInterior) s.BuildInterior();
     return s;
 }
@@ -131,6 +137,13 @@ static object Generate(Options o)
     string glb = Path.Combine(dir, Slug(s) + ".glb"), json = Path.Combine(dir, Slug(s) + ".json");
     File.WriteAllBytes(glb, GlbExporter.Write(s, tex)); File.WriteAllText(json, GlbExporter.Sidecar(s));
     var (lo, hi) = s.Bounds();
+    if (s.Interior is { Named: true })
+    {
+        // Same nodes in every file, so a game can swap one hull or room at a time
+        var far = new[] { 1, 2, ShipRecipe.Shell }.AsParallel().AsOrdered().Select(d => Family.Build(s.Recipe with { Detail = d })).ToList(); var files = new[] { "_lod1", "_lod2", "_collision" }.Select(q => Path.Combine(dir, Slug(s) + q + ".glb")).ToList();
+        for (int i = 0; i < 2; i++) File.WriteAllBytes(files[i], GlbExporter.Write(far[i], Math.Max(16, tex >> i + 1))); File.WriteAllBytes(files[2], GlbExporter.WriteCollision(far[2]));
+        return new { name = s.Name, design = s.Recipe.Design, parts = s.Parts, glb, json, lods = files.Take(2), collision = files[2], length = MathF.Round(hi.Z - lo.Z, 1), rooms = s.Interior.Rooms.Count, movers = s.Interior.Movers.Count, markers = s.Interior.Slots.Count, triangles = far.Take(2).Prepend(s).Select(q => new { hull = q.Mesh.TriangleCount, rooms = q.Interior!.Rooms.Sum(r => r.Mesh.TriangleCount) }) };
+    }
     return new { name = s.Name, design = s.Recipe.Design, parts = s.Parts, glb, json, triangles = s.Mesh.TriangleCount, length = MathF.Round(hi.Z - lo.Z, 1), decks = s.Decks.Count, windows = s.Openings.Count, sockets = s.Sockets.Count, rooms = s.Interior?.Rooms.Count ?? 0, interiorTriangles = s.Interior?.Rooms.Sum(r => r.Mesh.TriangleCount) ?? 0, windowsYouCanSeeThrough = s.Interior?.Windows.Count ?? 0 };
 }
 
@@ -194,13 +207,15 @@ static object Check(Options o)
     var rows = recipes.Select(r =>
     {
         var s = Family.Build(r); if (inside && s.SupportsInterior) s.BuildInterior(); var walk = s.Interior is { } im ? new Walker(im).Report() : null; var (lo, hi) = s.Bounds(); float back = new Renderer(s, 64).BackfaceRatio();
+        var big = s.Interior is { Named: true } n ? new Walker(n, n.Body).Report() : null; var dock = DockCheck.Run(s);
         bool finite = s.SubMeshes.All(m => m.Vertices.All(v => float.IsFinite(v.Position.LengthSquared()) && float.IsFinite(v.Normal.LengthSquared())));
-        return new CheckRow(s.Name, r.Family, r.Class.ToString().ToLowerInvariant(), s.Mesh.TriangleCount, MathF.Round(back, 4), finite, back < .01f && finite && walk?.Ok != false, walk);
+        return new CheckRow(s.Name, r.Family, r.Class.ToString().ToLowerInvariant(), s.Mesh.TriangleCount, MathF.Round(back, 4), finite, back < .01f && finite && walk?.Ok != false && big?.Ok != false && dock?.Ok != false, walk, big, dock);
     }).ToList();
     return new CheckReport(rows.All(r => r.Ok), rows);
 }
 
-sealed record CheckRow(string Name, string Family, string Class, int Triangles, float BackfaceRatio, bool Finite, bool Ok, WalkReport? Walk = null);
+sealed record CheckRow(string Name, string Family, string Class, int Triangles, float BackfaceRatio, bool Finite, bool Ok, WalkReport? Walk = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] WalkReport? BulkyWalk = null, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DockReport? Dock = null);
 sealed record CheckReport(bool Ok, List<CheckRow> Ships);
 
 sealed class Options

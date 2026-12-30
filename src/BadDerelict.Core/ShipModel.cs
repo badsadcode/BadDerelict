@@ -21,6 +21,13 @@ public sealed record DeckReserve(int Index, float FloorY, float Headroom, float 
 /// <param name="Parts">Pinned parts for assembled designs, as "bow=split,stern=bar". Everything not named is still up to the seed.</param>
 public sealed record ShipRecipe(string Family, ShipClass Class, ulong Seed, string? Design = null, string? Parts = null)
 {
+    /// <summary>
+    /// Level of detail, for ships that offer several: 0 full, 1 and 2 for a distance, <see cref="Shell"/> for collision only.
+    /// Every level has the same rooms, doors and markers in the same places.
+    /// </summary>
+    public int Detail { get; init; }
+    public const int Shell = 3;
+
     public static Dictionary<string, string> ParseParts(string? parts)
     {
         var d = new Dictionary<string, string>();

@@ -10,13 +10,20 @@ public sealed record WalkReport(bool Ok, int Rooms, float WalkableArea, List<str
 /// </summary>
 public sealed class Walker
 {
-    public const float Step = .32f, Height = 1.8f, Radius = .24f, Cell = .2f;
+    public const float Step = .32f, Cell = .2f;
+    /// <summary>Broad characters have broad shoulders, not broad feet: obstacles up to knee height, such as the next stairs, are tested with ordinary feet.</summary>
+    private const float Knee = .62f, Feet = .24f;
+    private readonly float Radius, Height; private readonly Body body;
     private readonly InteriorModel m; private readonly Dictionary<(int, int), List<Box>> _grid = [];
 
-    public Walker(InteriorModel model)
+    /// <param name="who">Body to walk with; an ordinary person if left out.</param>
+    /// <param name="extra">Obstacles that are not part of the ship, such as a parked craft.</param>
+    public Walker(InteriorModel model, Body? who = null, IEnumerable<Box>? extra = null)
     {
-        m = model;
-        foreach (var s in m.Solids)
+        m = model; body = who ?? Body.Person; Radius = body.Radius; Height = body.Height;
+        // Doors open for people. Hangar doors do not: outside is a long way down.
+        var gates = m.Movers.Where(v => v.Kind == "hangar_door").SelectMany(v => v.Solids.Select(q => new Box(q.Min + v.Pivot, q.Max + v.Pivot)));
+        foreach (var s in m.Solids.Concat(gates).Concat(extra ?? []))
             for (int x = F(s.Min.X - Radius); x <= F(s.Max.X + Radius); x++) for (int z = F(s.Min.Z - Radius); z <= F(s.Max.Z + Radius); z++)
                 { if (!_grid.TryGetValue((x, z), out var l)) _grid[(x, z)] = l = []; l.Add(s); }
     }
@@ -29,7 +36,7 @@ public sealed class Walker
         float g = float.MinValue;
         foreach (var s in l) if (x >= s.Min.X && x <= s.Max.X && z >= s.Min.Z && z <= s.Max.Z && s.Max.Y <= y + Step && s.Max.Y > g) g = s.Max.Y;
         if (g < y - Step) return null;
-        foreach (var s in l) if (x + Radius > s.Min.X && x - Radius < s.Max.X && z + Radius > s.Min.Z && z - Radius < s.Max.Z && s.Max.Y > g + Step + .02f && s.Min.Y < g + Height) return null;
+        foreach (var s in l) { float r = s.Max.Y < g + Knee ? Feet : Radius; if (x + r > s.Min.X && x - r < s.Max.X && z + r > s.Min.Z && z - r < s.Max.Z && s.Max.Y > g + Step + .02f && s.Min.Y < g + Height) return null; }
         return g;
     }
 
@@ -52,17 +59,32 @@ public sealed class Walker
             if (lifts) foreach (var l in m.Lifts)
             {
                 // Reaching any landing means you can call the car and get out at every other one.
-                var outs = m.Doors.Where(d => d.A == l.Room || d.B == l.Room).Select(d => d.Position + (d.A == l.Room ? d.Normal : -d.Normal) * .6f).ToList();
+                var outs = m.Doors.Where(d => d.A == l.Room || d.B == l.Room).Select(d => d.Position + (d.A == l.Room ? d.Normal : -d.Normal) * (body.Threshold + .05f)).ToList();
                 if (outs.Any(At)) foreach (var o in outs) if (!At(o)) Add(o);
             }
         }
         return seen;
     }
 
+    /// <summary>Metres on foot between two places, by the stairs only. Null if there is no way.</summary>
+    public float? Distance(Vector3 from, Vector3 to)
+    {
+        static (int, int, int) K(int x, int z, float y) => (x, z, (int)MathF.Round(y * 4));
+        int x0 = (int)MathF.Round(from.X / Cell), z0 = (int)MathF.Round(from.Z / Cell); if (StepTo(x0 * Cell, z0 * Cell, from.Y) is not { } y0) return null;
+        var q = new PriorityQueue<(int x, int z, float y, float d), float>(); q.Enqueue((x0, z0, y0, 0), 0); var done = new HashSet<(int, int, int)>();
+        while (q.TryDequeue(out var p, out _))
+        {
+            if (!done.Add(K(p.x, p.z, p.y))) continue; if (Vector2.Distance(new(p.x * Cell, p.z * Cell), new(to.X, to.Z)) < .4f && MathF.Abs(p.y - to.Y) < .4f) return p.d;
+            for (int a = -1; a <= 1; a++) for (int c = -1; c <= 1; c++)
+                if ((a, c) != (0, 0) && StepTo((p.x + a) * Cell, (p.z + c) * Cell, p.y) is { } g && !done.Contains(K(p.x + a, p.z + c, g))) { float d = p.d + new Vector3(a * Cell, g - p.y, c * Cell).Length(); q.Enqueue((p.x + a, p.z + c, g, d), d); }
+        }
+        return null;
+    }
+
     public WalkReport Report()
     {
         var full = Explore(); var stairs = Explore(false, false);
-        var inside = m.Rooms.Select(r => r.Box.Grow(.12f)).Concat(m.Doors.Select(d => new Box(d.Position - new Vector3(.2f), d.Position + new Vector3(.2f)).Grow(d.Width / 2))).ToList();
+        var inside = m.Rooms.Select(r => r.Box.Grow(.12f)).Concat(m.Doors.Select(d => new Box(d.Position - new Vector3(.2f), d.Position + new Vector3(.2f)).Grow(d.Width / 2))).Concat(m.Windows.Where(w => w.IsGate).Select(w => w.Tunnel.Grow(.5f))).ToList();
         int leaks = 0; Vector3? first = null; var hit = new HashSet<int>();
         var onFoot = new HashSet<int>();
         foreach (var (x, z, y) in full) { var p = new Vector3(x * Cell, y / 4f + .3f, z * Cell); if (m.Rooms.FirstOrDefault(r => r.Box.Contains(p)) is { } r) hit.Add(r.Id); else if (!inside.Any(b => b.Contains(p))) { leaks++; first ??= p; } }

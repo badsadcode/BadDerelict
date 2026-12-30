@@ -10,6 +10,7 @@ public static class Shapes
     /// <summary>Box with chamfered top edges, standing on y=0. The workhorse of greebles; has no bottom.</summary>
     public static void Block(this MeshBuilder b, Surf s, Vector3 basePos, float w, float h, float l, float chamfer = 0, Surf? top = null)
     {
+        if (b.Skips(w, h, l)) return; if (b.MinSize > 0) chamfer = 0;
         float x = w / 2, z = l / 2, c = MathF.Min(chamfer, MathF.Min(MathF.Min(x, z), h) * 0.8f);
         Vector3[] Ring(float y, float i) =>
         [
@@ -28,6 +29,7 @@ public static class Shapes
     /// <summary>Closed box around a centre with all edges along Z chamfered.</summary>
     public static void Beam(this MeshBuilder b, Surf s, Vector3 from, Vector3 to, float w, float h, float chamfer = 0.15f)
     {
+        if (b.Skips(w, h, Vector3.Distance(from, to))) return; if (b.MinSize > 0) chamfer = 0;
         float c = MathF.Min(w, h) * chamfer, x = w / 2, y = h / 2;
         // Bevels on thumb-thick rods cost more triangles than whole walls and never show.
         Vector2[] o = c == 0 || MathF.Min(w, h) < .07f ? [new(-x, y), new(x, y), new(x, -y), new(-x, -y)] : [new(-x + c, y), new(x - c, y), new(x, y - c), new(x, -y + c), new(x - c, -y), new(-x + c, -y), new(-x, -y + c), new(-x, y - c)];
@@ -69,6 +71,7 @@ public static class Shapes
     /// </summary>
     public static void Lathe(this MeshBuilder b, Func<int, Surf> surf, IReadOnlyList<Vector2> profile, int segs = 20)
     {
+        segs = b.Sides(segs);
         for (int i = 0; i + 1 < profile.Count; i++)
             for (int k = 0; k < segs; k++)
             {
@@ -86,6 +89,7 @@ public static class Shapes
 
     public static void Cylinder(this MeshBuilder b, Surf s, Vector3 from, Vector3 to, float r, int segs = 12, float chamfer = 0.1f)
     {
+        if (b.Skips(r * 2, r * 2, Vector3.Distance(from, to))) return; if (b.MinSize > 0) chamfer = 0;
         float l = Vector3.Distance(from, to), c = r < .1f ? 0 : MathF.Min(r * chamfer, l * 0.4f);
         b.With(Look(from, to), () => b.Lathe(s, [new(0, 0), new(r - c, 0), new(r, c), new(r, l - c), new(r - c, l), new(0, l)], segs));
     }
@@ -105,6 +109,7 @@ public static class Shapes
     /// <summary>Pipe along a polyline, with mitred joints.</summary>
     public static void Pipe(this MeshBuilder b, Surf s, IReadOnlyList<Vector3> path, float r, int segs = 6)
     {
+        if (b.Skips(r * 2, r * 2, Vector3.Distance(path[0], path[^1]))) return;
         var rings = new List<Vector3[]>();
         for (int i = 0; i < path.Count; i++)
         {
@@ -181,6 +186,7 @@ public static class Shapes
     /// <summary>Arc of a ring in the XY plane with a rectangular, bevelled section. Angles in degrees, 0 = up, clockwise from the bow... towards +X.</summary>
     public static void ArcBand(this MeshBuilder b, Surf s, float radius, float w, float l, float a0, float a1, int segs)
     {
+        if (b.Skips(w, l, radius)) return; segs = MathF.Abs(a1 - a0) < 90 ? segs : b.Sides(segs);
         float c = MathF.Min(w, l) * 0.2f;
         Vector2[] o = [new(-w / 2, -l / 2 + c), new(-w / 2, l / 2 - c), new(-w / 2 + c, l / 2), new(w / 2 - c, l / 2), new(w / 2, l / 2 - c), new(w / 2, -l / 2 + c), new(w / 2 - c, -l / 2), new(-w / 2 + c, -l / 2)];
         var rings = new List<Vector3[]>();

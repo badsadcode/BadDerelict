@@ -10,7 +10,7 @@ namespace BadDerelict.Core.Families;
 /// Grubb &amp; Daughters: working ships. Function hangs on the outside, nothing is hidden,
 /// everything is thick, and asymmetry happens because that's where the crane fitted.
 /// </summary>
-public sealed class Grubb : Family
+public sealed partial class Grubb : Family
 {
     public override string Key => "grubb";
     public override string Name => "Grubb & Daughters Haulage Yards";

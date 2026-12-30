@@ -47,6 +47,18 @@ public sealed class MeshBuilder
     /// <summary>Edges between faces meeting at less than this angle are shaded smooth.</summary>
     public float SmoothDegrees = 28f;
 
+    /// <summary>
+    /// For levels of detail: solids smaller than this are left out, and what remains gets no bevels and fewer sides.
+    /// The code that draws a ship runs exactly as at full detail, so every level has everything in the same place. Zero keeps all.
+    /// </summary>
+    public float MinSize;
+    internal bool Skips(float a, float b, float c)
+    {
+        if (MinSize <= 0) return false; float big = MathF.Max(a, MathF.Max(b, c)), mid = MathF.Max(MathF.Min(a, b), MathF.Min(MathF.Max(a, b), c));
+        return big < MinSize || mid < MinSize * .15f; // long but thin: rails, cables, painted lines
+    }
+    internal int Sides(int n) => MinSize <= 0 ? n : Math.Max(6, n / (MinSize > 1 ? 3 : 2));
+
     public int TriangleCount => _tris.Count;
     public bool IsMirrored => _flip;
 
@@ -128,16 +140,18 @@ public sealed class MeshBuilder
             }
             _tris.RemoveRange(keep, _tris.Count - keep); _tris.AddRange(add);
         }
-        static List<Vector3> Clip(List<Vector3> p, Func<Vector3, float> d, bool positive)
+    }
+
+    /// <summary>The part of a polygon on one side of a plane, given as signed distance.</summary>
+    private static List<Vector3> Clip(List<Vector3> p, Func<Vector3, float> d, bool positive)
+    {
+        var o = new List<Vector3>(); float s = positive ? 1 : -1;
+        for (int i = 0; i < p.Count; i++)
         {
-            var o = new List<Vector3>(); float s = positive ? 1 : -1;
-            for (int i = 0; i < p.Count; i++)
-            {
-                var (a, b) = (p[i], p[(i + 1) % p.Count]); float da = d(a) * s, db = d(b) * s;
-                if (da >= 0) o.Add(a); if (da > 0 && db < 0 || da < 0 && db > 0) o.Add(Vector3.Lerp(a, b, da / (da - db)));
-            }
-            return o;
+            var (a, b) = (p[i], p[(i + 1) % p.Count]); float da = d(a) * s, db = d(b) * s;
+            if (da >= 0) o.Add(a); if (da > 0 && db < 0 || da < 0 && db > 0) o.Add(Vector3.Lerp(a, b, da / (da - db)));
         }
+        return o;
     }
 
     /// <summary>Copies another finished mesh in under the current transform.</summary>
@@ -148,6 +162,19 @@ public sealed class MeshBuilder
             var (p, q, r) = (Vector3.Transform(t.A, _m), Vector3.Transform(t.B, _m), Vector3.Transform(t.C, _m)); if (_flip) (q, r) = (r, q);
             _tris.Add(t with { A = p, B = q, C = r, N = Vector3.Normalize(Vector3.Cross(q - p, r - p)) });
         }
+    }
+
+    /// <summary>True when any part of the surface lies inside the box.</summary>
+    public bool AnyInside(Interiors.Box box)
+    {
+        foreach (var t in _tris)
+        {
+            if (!box.Overlaps(new(Vector3.Min(t.A, Vector3.Min(t.B, t.C)) - new Vector3(1e-4f), Vector3.Max(t.A, Vector3.Max(t.B, t.C)) + new Vector3(1e-4f)))) continue;
+            var poly = new List<Vector3> { t.A, t.B, t.C };
+            for (int f = 0; f < 6 && poly.Count > 2; f++) { int ax = f / 2; bool max = f % 2 == 1; float plane = max ? box.Max[ax] : box.Min[ax]; poly = Clip(poly, p => max ? p[ax] - plane : plane - p[ax], false); }
+            if (poly.Count > 2) return true;
+        }
+        return false;
     }
 
     public (Vector3 min, Vector3 max) Extent() => _tris.Aggregate((new Vector3(float.MaxValue), new Vector3(float.MinValue)), (e, t) => (Vector3.Min(e.Item1, Vector3.Min(t.A, Vector3.Min(t.B, t.C))), Vector3.Max(e.Item2, Vector3.Max(t.A, Vector3.Max(t.B, t.C)))));

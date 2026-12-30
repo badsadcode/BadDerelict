@@ -47,7 +47,7 @@ public sealed class Renderer
         _mats = kinds.Select(k => ship.Palette[k]).ToArray();
         _tex = _mats.Select(m => m.Tex == TexSet.None ? null : Textures.Get(m.Tex, texSize)).ToArray();
         _indoors = p => p is { } q && ship.Interior?.RoomAt(q) != null;
-        var glass = new List<Vector3>(); var hull = ship.SubMeshes; var all = ship.Interior is { } inside ? hull.Concat(inside.Rooms.SelectMany(r => r.Mesh.Build(Core.Interiors.InteriorModel.TexScale))) : hull;
+        var glass = new List<Vector3>(); var hull = ship.SubMeshes; var all = ship.Interior is { } inside ? hull.Concat(inside.Rooms.Select(r => r.Mesh).Concat(inside.Movers.Select(v => v.Placed(inside.OpenOf(v)))).SelectMany(q => q.Build(Core.Interiors.InteriorModel.TexScale))) : hull;
         foreach (var s in all)
             for (int i = 0; i < s.Indices.Length; i += 3)
             {

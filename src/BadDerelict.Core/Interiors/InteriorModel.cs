@@ -36,10 +36,26 @@ public sealed class Wall(Vector3 origin, Vector3 normal, float length, float hei
     public bool Free(float u0, float u1, float margin, float v0 = 0, float v1 = 99) => u0 >= -.001f && u1 <= Length + .001f && Holes.All(h => u1 + margin <= h.U0 || u0 - margin >= h.U1 || v1 <= h.V0 || v0 >= h.V1);
 }
 
+/// <summary>
+/// Who has to fit. Furniture leaves room for this body and <see cref="Walker"/> tests with it.
+/// </summary>
+/// <param name="Radius">Half of the shoulders.</param>
+/// <param name="Clear">Distance kept between the middle of the body and furniture; the radius plus half a grid cell of <see cref="Walker"/>, so that a gap that looks wide enough here is one there.</param>
+/// <param name="Stand">How far in front of a console or locker its user stands.</param>
+/// <param name="Threshold">Same for doors.</param>
+public readonly record struct Body(float Radius, float Height, float Clear, float Stand, float Threshold)
+{
+    public static readonly Body Person = new(.24f, 1.8f, .32f, .4f, .55f);
+    /// <summary>Stylised, broad game characters in full kit: a metre across, 2.1 m tall. Most real ones are smaller.</summary>
+    public static readonly Body Bulky = new(.5f, 2.1f, .62f, .75f, .85f);
+}
+
 public sealed class Room(int id, string kind, Box box)
 {
     public int Id { get; } = id;
     public string Kind { get; set; } = kind;
+    /// <summary>Unique name that stays the same for every seed. Only ships with <see cref="InteriorModel.Named"/> have them.</summary>
+    public string? Name { get; set; }
     public Box Box { get; } = box;
     public float Floor => Box.Min.Y;
     public float Height => Box.Size.Y;
@@ -65,18 +81,79 @@ public sealed record Door(int Id, int A, int B, Vector3 Position, Vector3 Normal
 public sealed record RoomLight(int Room, Vector3 Position, Vector3 Color, float Intensity, float Range, bool Flickers);
 
 /// <summary>Placement marker for the game: seats, bunks, consoles, loot, props. Forward is the direction a user would face or the prop looks.</summary>
-public sealed record Slot(int Room, string Kind, Vector3 Position, Vector3 Forward);
+public sealed record Slot(int Room, string Kind, Vector3 Position, Vector3 Forward)
+{
+    /// <summary>Such as armoury_locker_3. See <see cref="Room.Name"/>.</summary>
+    public string? Name { get; init; }
+}
 
 /// <summary>Window with a real opening: index into the ship's openings, and the room behind it.</summary>
 /// <param name="Reach">How far the opening's sleeve sticks out past the tunnel, to clear sloping armour.</param>
 /// <param name="IsField">A launch opening held shut by an energy field instead of glass.</param>
-public sealed record CutWindow(int Opening, int Room, Box Tunnel, float Reach = .6f, bool IsField = false);
+/// <param name="IsGate">A launch opening with real doors, which are <see cref="Mover"/>s. The tunnel can be walked into.</param>
+public sealed record CutWindow(int Opening, int Room, Box Tunnel, float Reach = .6f, bool IsField = false, bool IsGate = false);
 
 public sealed record Ladder(Vector3 Foot, Vector3 Facing, float TopY);
 public sealed record Lift(int Room, Box Shaft, float[] Stops);
 
+/// <summary>
+/// Something that moves: a door leaf, half a hangar door, a lift car. Modelled shut, or at its lowest stop, around a pivot.
+/// It slides, or swings about an axis through the pivot, or travels between stops.
+/// </summary>
+public sealed class Mover(string name, string kind, string group, Vector3 pivot)
+{
+    public string Name { get; } = name;
+    /// <summary>door, hangar_door or lift_car.</summary>
+    public string Kind { get; } = kind;
+    /// <summary>Leaves that open together share this.</summary>
+    public string Group { get; } = group;
+    public Vector3 Pivot { get; } = pivot;
+    public int[] Rooms { get; init; } = [];
+    /// <summary>Offset when open.</summary>
+    public Vector3 Slide { get; init; }
+    public Vector3 Axis { get; init; }
+    /// <summary>Degrees about <see cref="Axis"/> when open, right-handed.</summary>
+    public float Angle { get; init; }
+    /// <summary>Heights above the pivot where a lift stops.</summary>
+    public float[] Stops { get; init; } = [];
+    /// <summary>Relative to the pivot, like <see cref="Solids"/>.</summary>
+    public MeshBuilder Mesh { get; } = new();
+    public List<Box> Solids { get; } = [];
+
+    /// <summary>Placement in the ship; 0 is shut, 1 open.</summary>
+    public Matrix4x4 Pose(float open) => (Angle == 0 ? Matrix4x4.Identity : Matrix4x4.CreateFromAxisAngle(Axis, Angle * open * MathF.PI / 180)) * Matrix4x4.CreateTranslation(Pivot + Slide * open);
+    public MeshBuilder Placed(float open) { var b = new MeshBuilder(); b.With(Pose(open), () => b.Append(Mesh)); return b; }
+}
+
+/// <summary>Where one visiting craft parks. Size is width, height, length; the craft's nose points along Forward, out through the gate.</summary>
+/// <param name="Ground">Floor below the middle of the craft.</param>
+/// <param name="Ramp">Floor behind the craft that stays clear for a tail ramp.</param>
+public sealed record Dock(int Room, Vector3 Ground, Vector3 Forward, Vector3 Size, Box Ramp)
+{
+    /// <summary>The parked craft, raised by a hover height if asked.</summary>
+    public Box Craft(float lift = 0)
+    {
+        var s = MathF.Abs(Forward.X) > .5f ? new Vector3(Size.Z, Size.Y, Size.X) : Size; var c = Ground + new Vector3(0, lift, 0);
+        return new(c - new Vector3(s.X / 2, 0, s.Z / 2), c + new Vector3(s.X / 2, s.Y, s.Z / 2));
+    }
+}
+
 public sealed class InteriorModel
 {
+    /// <summary>
+    /// How many people the ship is laid out for. Zero for ships that are only scenery. A crewed ship has named rooms and markers,
+    /// guaranteed stations for everybody, and doors and lifts that move.
+    /// </summary>
+    public int Crew { get; init; }
+    public bool Named => Crew > 0;
+    public Body Body { get; init; } = Body.Person;
+    public List<Mover> Movers { get; } = [];
+    public Dock? Dock { get; set; }
+    /// <summary>For previews: how far doors and hangar doors stand open, 0 to 1. Exports are always shut.</summary>
+    public float DoorsOpen { get; set; }
+    public float GateOpen { get; set; }
+    public float OpenOf(Mover v) => v.Kind switch { "door" => DoorsOpen, "hangar_door" => GateOpen, _ => 0 };
+
     public List<Room> Rooms { get; } = [];
     public List<Door> Doors { get; } = [];
     public List<RoomLight> Lights { get; } = [];

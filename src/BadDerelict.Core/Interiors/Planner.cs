@@ -16,7 +16,7 @@ public sealed partial class Planner(ShipModel ship, Rng rng, IReadOnlyList<Hull>
     public const float Head = ShipModel.DeckHeadroom, Pitch = ShipModel.DeckPitch, Gap = .2f;
     private const float NarrowX = 6.6f, CorrW = 1.8f, Cross = 1.8f, ShaftX = -6.6f, ShaftW = 2.4f, StairLen = 4.7f, LiftLen = 2.3f, Strip = StairLen + Gap + LiftLen;
 
-    private readonly InteriorModel m = new();
+    private InteriorModel m = new();
     private sealed record Shaft(float X, float Z, List<(float y, Room stair, Room lift)> Stops);
 
     private Room Add(string kind, float x0, float x1, float y, float h, float z0, float z1)

@@ -5,16 +5,19 @@ using BadDerelict.Core.Parts;
 namespace BadDerelict.Core.Interiors;
 
 /// <summary>Turns planned rooms into geometry, collision and lights, and cuts the hull to fit around them.</summary>
-public sealed class RoomBuilder(ShipModel ship, InteriorModel m, Rng rng)
+public sealed partial class RoomBuilder(ShipModel ship, InteriorModel m, Rng rng)
 {
     private static Vector3 V(float x, float y, float z) => new(x, y, z);
 
     public void Build()
     {
+        foreach (var r in m.Rooms) r.Mesh.MinSize = ship.Mesh.MinSize * .4f;
         foreach (var r in m.Rooms) { b = r.Mesh; room = r; rr = rng.Fork("room" + r.Id); Shell(); }
         foreach (var d in m.Doors) Threshold(d);
         foreach (var w in m.Windows) Window(w);
+        if (m.Crew > 0) foreach (var d in m.Doors.Where(d => d.HasLeaf)) Leaves(d);
         var f = new Furnisher(m, rng, Vector3.Normalize(ship.Palette[Surf.Glow].Emissive)); foreach (var r in m.Rooms) f.Furnish(r);
+        if (m.Named) NameSlots();
         // The hull was modelled solid and its slabs overlap; carve out everything we now occupy.
         // Opened windows lose their painted pane and frame; both were fitted to the sloping armour, not to the hole.
         foreach (var w in m.Windows)
@@ -77,12 +80,13 @@ public sealed class RoomBuilder(ShipModel ship, InteriorModel m, Rng rng)
     private void WallBase(Wall w)
     {
         var us = w.Holes.SelectMany(h => new[] { h.U0, h.U1 }).Append(0).Append(w.Length).Distinct().Order().ToArray(); var vs = w.Holes.SelectMany(h => new[] { h.V0, h.V1 }).Append(0).Append(w.Height).Distinct().Order().ToArray();
+        bool Gate(float u, float v) => m.Windows.Any(c => c.IsGate && c.Room == room.Id && c.Tunnel.Grow(.05f).Contains(w.Point(u, v)));
         for (int i = 0; i + 1 < us.Length; i++)
             for (int j = 0; j + 1 < vs.Length; j++)
             {
                 float u = (us[i] + us[i + 1]) / 2, v = (vs[j] + vs[j + 1]) / 2; bool hole = w.Holes.Any(h => u > h.U0 && u < h.U1 && v > h.V0 && v < h.V1), window = hole && w.Holes.Any(h => h.IsWindow && u > h.U0 && u < h.U1 && v > h.V0 && v < h.V1);
                 if (!hole) Face(b, Surf.WallDark, w.Point(us[i], vs[j]), w.Point(us[i + 1], vs[j]), w.Point(us[i + 1], vs[j + 1]), w.Point(us[i], vs[j + 1]), w.Normal);
-                if (!hole || window) m.Solids.Add(Box.Of(w.Point(us[i], vs[j]), w.Point(us[i + 1], vs[j + 1], -.1f)));
+                if (!hole || window && !Gate(u, v)) m.Solids.Add(Box.Of(w.Point(us[i], vs[j]), w.Point(us[i + 1], vs[j + 1], -.1f)));
             }
     }
 
@@ -223,6 +227,7 @@ public sealed class RoomBuilder(ShipModel ship, InteriorModel m, Rng rng)
         var w = r.Walls.MinBy(q => Vector3.Dot(q.Normal, o.Normal with { Y = 0 }))!; float u0 = w.UOf(t.Min), u1 = w.UOf(t.Max); if (u0 > u1) (u0, u1) = (u1, u0);
         float depth = MathF.Abs(Vector3.Dot(t.Max - t.Min, w.Normal)); var h = new Hole(u0, u1, t.Min.Y - r.Floor, t.Max.Y - r.Floor, true);
         Lining(b, w, h, depth, Surf.WallDark);
+        if (c.IsGate) { HangarDoors(c, w); return; }
         // Pane near the outside, visible from both sides
         float d = depth - .12f; Vector3 A = w.Point(u0, h.V0, -d), B = w.Point(u1, h.V0, -d), C = w.Point(u1, h.V1, -d), D = w.Point(u0, h.V1, -d); Face(b, Surf.Clear, A, B, C, D, w.Normal); Face(b, Surf.Clear, A, B, C, D, -w.Normal);
         if (u1 - u0 < 4 || c.IsField) return;
